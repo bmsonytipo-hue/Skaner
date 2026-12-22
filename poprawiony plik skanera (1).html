@@ -1,0 +1,1276 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Skaner palet Kryniczanka</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #eef1f4;
+        --surface: #ffffff;
+        --surface-2: #f4f7f9;
+        --text: #16202a;
+        --muted: #5b6a77;
+        --line: #d5dde4;
+        --green: #177245;
+        --green-bg: #e2f3e8;
+        --red: #b3261e;
+        --red-bg: #fbe7e5;
+        --blue: #0b5cad;
+        --amber-bg: #fdf0d5;
+        --amber-text: #7a5200;
+        --radius: 14px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #10161c;
+          --surface: #1a232d;
+          --surface-2: #222e3a;
+          --text: #eef3f7;
+          --muted: #9db0bf;
+          --line: #31404e;
+          --green: #4cc38a;
+          --green-bg: #14301f;
+          --red: #ff8a80;
+          --red-bg: #3a1a17;
+          --blue: #6cb2f5;
+          --amber-bg: #3a2d10;
+          --amber-text: #f2c96b;
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      main { max-width: 640px; margin: 0 auto; padding: 12px 12px 32px; }
+      button, input, select, summary { font: inherit; }
+      button { cursor: pointer; }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 14px;
+        margin-top: 12px;
+      }
+      .card h2 { margin: 0 0 10px; font-size: 1.05rem; }
+      label.field-label { display: block; font-weight: 700; margin-bottom: 6px; }
+      input[type="text"], input[type="url"] {
+        width: 100%;
+        min-height: 48px;
+        padding: 10px 12px;
+        border: 1.5px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 1.05rem;
+      }
+      input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible {
+        outline: 3px solid var(--blue);
+        outline-offset: 2px;
+      }
+
+      /* Tryb: przyjęcie / wydanie */
+      .mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+      .mode-btn {
+        min-height: 64px;
+        border-radius: var(--radius);
+        border: 2.5px solid var(--line);
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 1.25rem;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+      }
+      .mode-btn[aria-pressed="true"][data-mode="in"] {
+        background: var(--green); border-color: var(--green); color: #fff;
+      }
+      .mode-btn[aria-pressed="true"][data-mode="out"] {
+        background: var(--red); border-color: var(--red); color: #fff;
+      }
+      @media (prefers-color-scheme: dark) {
+        .mode-btn[aria-pressed="true"][data-mode="in"] { color: #06240f; }
+        .mode-btn[aria-pressed="true"][data-mode="out"] { color: #2b0a08; }
+      }
+
+      /* Skaner */
+      .scanner {
+        position: relative;
+        margin-top: 12px;
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: #0a0f14;
+        aspect-ratio: 4 / 3;
+        max-height: 62vh;
+        width: 100%;
+      }
+      .scanner video {
+        position: absolute; inset: 0;
+        width: 100%; height: 100%;
+        object-fit: cover;
+        transform-origin: center;
+      }
+      .scan-frame {
+        position: absolute;
+        left: 6%; right: 6%; top: 50%;
+        height: 34%;
+        transform: translateY(-50%);
+        border: 3px solid rgba(255,255,255,0.9);
+        border-radius: 12px;
+        box-shadow: 0 0 0 999px rgba(0,0,0,0.35);
+        pointer-events: none;
+      }
+      .scan-frame::after {
+        content: "";
+        position: absolute; left: 4%; right: 4%; top: 8%;
+        height: 3px; background: rgba(46, 204, 113, 0.95);
+        box-shadow: 0 0 8px rgba(46, 204, 113, 0.9);
+        animation: scan-line-move 1.6s ease-in-out infinite alternate;
+      }
+      @keyframes scan-line-move {
+        from { top: 8%; }
+        to { top: 90%; }
+      }
+      .scanner .flash {
+        position: absolute; inset: 0;
+        background: rgba(46, 204, 113, 0.45);
+        opacity: 0; pointer-events: none;
+        transition: opacity 0.35s ease;
+      }
+      .scanner .flash.on { opacity: 1; transition: opacity 0.05s ease; }
+      .scanner .flash.bad { background: rgba(231, 76, 60, 0.45); }
+      .scanner-start {
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        gap: 12px; padding: 20px; text-align: center;
+        color: #eef3f7;
+      }
+      .scanner-start p { margin: 0; color: #b9c9d6; max-width: 34ch; }
+      .big-btn {
+        min-height: 56px;
+        padding: 12px 26px;
+        border: 0; border-radius: 12px;
+        background: var(--blue); color: #fff;
+        font-size: 1.15rem; font-weight: 800;
+      }
+      @media (prefers-color-scheme: dark) { .big-btn { color: #08182b; } }
+      .scanner-tools {
+        display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+      }
+      .tool-btn {
+        flex: 1 1 auto;
+        min-height: 48px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1.5px solid var(--line);
+        background: var(--surface);
+        color: var(--text);
+        font-weight: 700;
+      }
+      .tool-btn[aria-pressed="true"] { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-text); }
+      .tool-btn:disabled { opacity: 0.45; cursor: default; }
+
+      .status {
+        margin-top: 12px;
+        border-radius: var(--radius);
+        padding: 12px 14px;
+        font-size: 1.05rem;
+        font-weight: 600;
+        background: var(--surface);
+        border: 1px solid var(--line);
+      }
+      .status.ok { background: var(--green-bg); border-color: var(--green); }
+      .status.bad { background: var(--red-bg); border-color: var(--red); }
+      .status.warn { background: var(--amber-bg); border-color: var(--amber-text); color: var(--amber-text); }
+
+      .checklist { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+      .checklist li {
+        display: flex; align-items: center; gap: 10px;
+        padding: 8px 10px; border-radius: 10px;
+        background: var(--surface-2); color: var(--muted);
+        font-weight: 600;
+      }
+      .checklist li .box {
+        flex: 0 0 auto; width: 26px; height: 26px;
+        border: 2px solid var(--line); border-radius: 7px;
+        display: grid; place-items: center;
+        font-size: 1rem; line-height: 1; color: #fff;
+      }
+      .checklist li.done { color: var(--text); }
+      .checklist li.done .box { background: var(--green); border-color: var(--green); }
+      .checklist li small { display: block; font-weight: 500; color: var(--muted); }
+
+      .manual-row { display: flex; gap: 8px; margin-top: 10px; }
+      .manual-row input { flex: 1 1 auto; min-width: 0; }
+      .manual-row button {
+        flex: 0 0 auto; min-height: 48px; padding: 10px 16px;
+        border: 0; border-radius: 10px;
+        background: var(--blue); color: #fff; font-weight: 800;
+      }
+      @media (prefers-color-scheme: dark) { .manual-row button { color: #08182b; } }
+
+      .ask-water { display: none; }
+      .ask-water.show { display: block; }
+
+      .counts { display: flex; gap: 10px; margin-top: 12px; }
+      .count {
+        flex: 1; border-radius: var(--radius); padding: 10px 12px;
+        border: 1px solid var(--line); background: var(--surface);
+        text-align: center;
+      }
+      .count b { display: block; font-size: 1.7rem; line-height: 1.1; }
+      .count span { color: var(--muted); font-weight: 700; font-size: 0.9rem; }
+      .count.in b { color: var(--green); }
+      .count.out b { color: var(--red); }
+
+      .entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+      .entry {
+        border-radius: 12px; padding: 10px 12px;
+        border: 1.5px solid var(--line);
+        background: var(--surface-2);
+      }
+      .entry.in { background: var(--green-bg); border-color: var(--green); }
+      .entry.out { background: var(--red-bg); border-color: var(--red); }
+      .entry .top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+      .entry .dir { font-weight: 800; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.04em; }
+      .entry.in .dir { color: var(--green); }
+      .entry.out .dir { color: var(--red); }
+      .entry .name { font-weight: 800; font-size: 1.05rem; }
+      .entry .meta { color: var(--muted); font-size: 0.95rem; margin-top: 2px; word-break: break-all; }
+      .entry .row2 { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+      .entry .sent { font-size: 0.9rem; font-weight: 700; color: var(--muted); }
+      .entry .sent.sent { color: var(--green); }
+      .entry .sent.error { color: var(--red); }
+      .entry .del {
+        margin-left: auto; min-height: 40px; padding: 6px 14px;
+        border-radius: 9px; border: 1.5px solid var(--line);
+        background: var(--surface); color: var(--text); font-weight: 700;
+      }
+      .empty { color: var(--muted); margin: 4px 0 0; }
+
+      .actions { display: grid; gap: 8px; margin-top: 12px; }
+      .action-btn {
+        min-height: 52px; padding: 12px 16px;
+        border-radius: 12px; border: 1.5px solid var(--line);
+        background: var(--surface); color: var(--text);
+        font-weight: 800; font-size: 1.05rem;
+        text-align: center; text-decoration: none;
+        display: flex; align-items: center; justify-content: center;
+      }
+      .action-btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+      @media (prefers-color-scheme: dark) { .action-btn.primary { color: #08182b; } }
+      .action-btn:disabled { opacity: 0.45; cursor: default; }
+      .hint { color: var(--muted); font-size: 0.95rem; margin: 8px 0 0; }
+
+      details.card summary {
+        font-weight: 800; font-size: 1.05rem;
+        min-height: 40px; display: flex; align-items: center;
+        cursor: pointer;
+      }
+      details.card ol, details.card ul { margin: 10px 0; padding-left: 22px; display: grid; gap: 6px; }
+      details.card p { margin: 10px 0; }
+      pre.script {
+        background: #0a0f14; color: #d7e6f2;
+        border-radius: 10px; padding: 12px;
+        font-size: 0.82rem; line-height: 1.45;
+        white-space: pre-wrap; word-break: break-word;
+      }
+      .conn-state { font-weight: 700; margin-top: 8px; }
+      .conn-state.ok { color: var(--green); }
+      .conn-state.off { color: var(--amber-text); }
+      @media (prefers-reduced-motion: reduce) {
+        .scanner .flash { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card" aria-label="Kto skanuje" style="margin-top:0">
+        <label class="field-label" for="who">Kto skanuje</label>
+        <input type="text" id="who" placeholder="Wpisz imię, np. Bogdan" autocomplete="name" />
+      </section>
+
+      <div class="mode-row" role="group" aria-label="Tryb skanowania">
+        <button type="button" class="mode-btn" id="modeIn" data-mode="in" aria-pressed="true">PRZYJĘCIE</button>
+        <button type="button" class="mode-btn" id="modeOut" data-mode="out" aria-pressed="false">WYDANIE</button>
+      </div>
+
+      <section class="scanner" aria-label="Podgląd aparatu">
+        <video id="video" playsinline muted></video>
+        <div class="scan-frame" id="scanFrame" hidden></div>
+        <div class="flash" id="flash"></div>
+        <div class="scanner-start" id="scannerStart">
+          <button type="button" class="big-btn" id="startBtn">Włącz aparat i skanuj</button>
+          <p>Aparat czyta kody kreskowe z etykiety palety. Telefon zapyta o zgodę na aparat.</p>
+        </div>
+      </section>
+
+      <div class="scanner-tools">
+        <button type="button" class="tool-btn" id="torchBtn" aria-pressed="false" disabled>Latarka</button>
+        <button type="button" class="tool-btn" id="zoomBtn" disabled>Przybliż</button>
+        <button type="button" class="tool-btn" id="cameraBtn" disabled hidden>Obiektyw</button>
+        <button type="button" class="tool-btn" id="stopBtn" disabled>Wyłącz aparat</button>
+      </div>
+
+      <div class="status" id="status" role="status" aria-live="polite">
+        Wybierz PRZYJĘCIE albo WYDANIE i włącz aparat. Skanuj wszystkie trzy kody z etykiety — paleta zapisze się po dolnym, najszerszym kodzie.
+      </div>
+
+      <section class="card" aria-label="Bieżąca etykieta">
+        <h2>Bieżąca etykieta</h2>
+        <ul class="checklist">
+          <li id="chkContent"><span class="box" aria-hidden="true"></span><span>Górny kod — jaka woda i ile sztuk<small id="chkContentDetail">jeszcze nie zeskanowany</small></span></li>
+          <li id="chkDate"><span class="box" aria-hidden="true"></span><span>Środkowy kod — data ważności i seria<small id="chkDateDetail">jeszcze nie zeskanowany</small></span></li>
+          <li id="chkSscc"><span class="box" aria-hidden="true"></span><span>Dolny kod — numer palety (SSCC)<small id="chkSsccDetail">jeszcze nie zeskanowany</small></span></li>
+        </ul>
+        <div class="manual-row">
+          <input type="text" id="manualCode" inputmode="numeric" placeholder="Kod nie czyta się? Wpisz numer palety ręcznie" aria-label="Wpisz kod ręcznie" />
+          <button type="button" id="manualBtn">Dodaj</button>
+        </div>
+      </section>
+
+      <section class="card ask-water" id="askWater" aria-label="Jaka to woda">
+        <h2>Jaka to woda?</h2>
+        <p class="hint" id="askWaterCode" style="margin-top:0"></p>
+        <div class="manual-row">
+          <input type="text" id="waterName" placeholder="np. KRYNICZANKA 6X1,5L PET GAZ" aria-label="Nazwa wody" />
+          <button type="button" id="waterSaveBtn">Zapisz</button>
+        </div>
+      </section>
+
+      <div class="counts" aria-label="Podsumowanie">
+        <div class="count in"><b id="countIn">0</b><span>przyjęte</span></div>
+        <div class="count out"><b id="countOut">0</b><span>wydane</span></div>
+      </div>
+
+      <section class="card" aria-label="Zeskanowane palety">
+        <h2>Zeskanowane palety</h2>
+        <p class="empty" id="emptyList">Na razie pusto. Zeskanuj pierwszą paletę.</p>
+        <ul class="entries" id="entries"></ul>
+        <div class="actions">
+          <button type="button" class="action-btn primary" id="sendBtn" disabled>Wyślij do wspólnego arkusza</button>
+          <button type="button" class="action-btn" id="copyBtn" disabled>Kopiuj wiersze do arkusza</button>
+          <a class="action-btn" id="sheetLink" href="https://docs.google.com/spreadsheets/d/1rxKy17sACGItdctkGmI_p_R5QKjSgX1JpuDys7RrLVs/edit" target="_blank" rel="noopener">Otwórz wspólny arkusz „Magazyn Kryniczanka – test”</a>
+          <button type="button" class="action-btn" id="csvBtn" disabled>Pobierz listę (CSV do Excela)</button>
+        </div>
+        <p class="hint" id="sendHint"></p>
+      </section>
+
+      <details class="card" id="connDetails">
+        <summary>Połączenie z arkuszem (ustawia się raz)</summary>
+        <p id="connState" class="conn-state off"></p>
+        <label class="field-label" for="endpoint">Adres wysyłki do arkusza</label>
+        <input type="url" id="endpoint" placeholder="https://script.google.com/macros/s/…/exec" />
+        <p class="hint">
+          Gdy adres jest wpisany, każda zeskanowana paleta sama dopisuje się do wspólnego arkusza:
+          przyjęcie na zielono, wydanie na czerwono. Bez adresu palety zostają na tej liście
+          i trzeba je skopiować przyciskiem „Kopiuj wiersze do arkusza” albo pobrać jako CSV.
+          Lista na tej stronie znika po jej zamknięciu — wyślij albo skopiuj ją przed zamknięciem.
+        </p>
+        <p><strong>Jak dostać adres wysyłki (robi to Bogdan raz, na komputerze):</strong></p>
+        <ol>
+          <li>Otwórz wspólny arkusz „Magazyn Kryniczanka – test”.</li>
+          <li>W menu wybierz <strong>Rozszerzenia → Apps Script</strong>.</li>
+          <li>Skasuj to, co tam jest, i wklej kod spod przycisku „Kopiuj kod” poniżej. Zapisz (ikona dyskietki).</li>
+          <li>Kliknij <strong>Wdróż → Nowe wdrożenie</strong>, typ: <strong>Aplikacja internetowa</strong>.</li>
+          <li>Ustaw: „Wykonaj jako: Ja” oraz „Kto ma dostęp: Każdy”. Kliknij „Wdróż” i zatwierdź zgodę Google.</li>
+          <li>Skopiuj adres kończący się na <strong>/exec</strong> i wklej go w pole powyżej na telefonie, który ma skanować.</li>
+        </ol>
+        <div class="actions">
+          <button type="button" class="action-btn" id="copyScriptBtn">Kopiuj kod do Apps Script</button>
+        </div>
+        <pre class="script" id="scriptCode" aria-label="Kod do wklejenia w Apps Script"></pre>
+      </details>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+    <script>
+      "use strict";
+      /* ===== Rozpoznawanie kodów z etykiety palety GS1-128 =====
+         Górny kod:    (02)GTIN(37)liczba sztuk
+         Środkowy kod: (15)data ważności(10)seria
+         Dolny kod:    (00)SSCC — tylko ten zapisuje paletę i tylko raz.
+         Paletą jest wyłącznie poprawny SSCC Kryniczanki: 18 cyfr,
+         początek 05901115 i poprawna cyfra kontrolna GS1. Kody
+         z butelek pod folią są odrzucane. */
+      var PREFIX = "05901115";
+      function gs1CheckOk(code) {
+        if (!/^\d+$/.test(code) || code.length < 2) return false;
+        var check = Number(code.charAt(code.length - 1));
+        var sum = 0;
+        for (var i = code.length - 2, pos = 0; i >= 0; i--, pos++) {
+          sum += Number(code.charAt(i)) * (pos % 2 === 0 ? 3 : 1);
+        }
+        return (10 - (sum % 10)) % 10 === check;
+      }
+      function isValidSscc(code) {
+        return /^\d{18}$/.test(code) && code.indexOf(PREFIX) === 0 && gs1CheckOk(code);
+      }
+      function isValidContent(code) {
+        return /^\d{14}$/.test(code) && code.indexOf(PREFIX) === 0 && gs1CheckOk(code);
+      }
+      function gs1DateToIso(yymmdd) {
+        if (!/^\d{6}$/.test(yymmdd)) return null;
+        var yy = Number(yymmdd.slice(0, 2));
+        var mm = Number(yymmdd.slice(2, 4));
+        var dd = Number(yymmdd.slice(4, 6));
+        if (mm < 1 || mm > 12 || dd > 31) return null;
+        var year = 2000 + yy;
+        if (dd === 0) dd = new Date(year, mm, 0).getDate();
+        function pad(n) { return String(n).padStart(2, "0"); }
+        return year + "-" + pad(mm) + "-" + pad(dd);
+      }
+      function isoToPl(iso) {
+        var p = String(iso || "").split("-");
+        return p.length === 3 ? p[2] + "." + p[1] + "." + p[0] : iso;
+      }
+      function emptyDetails() {
+        return { contentCode: "", contentCount: null, bestBefore: "", batch: "" };
+      }
+      function hasDetails(d) {
+        return Boolean(d.contentCode || d.contentCount !== null || d.bestBefore || d.batch);
+      }
+      function mergeDetails(base, extra) {
+        return {
+          contentCode: extra.contentCode || base.contentCode,
+          contentCount: extra.contentCount !== null && extra.contentCount !== undefined ? extra.contentCount : base.contentCount,
+          bestBefore: extra.bestBefore || base.bestBefore,
+          batch: extra.batch || base.batch
+        };
+      }
+      function fieldsToParsed(f) {
+        var details = {
+          contentCode: f.contentCode || "",
+          contentCount: f.contentCount !== undefined ? f.contentCount : null,
+          bestBefore: f.bestBefore || "",
+          batch: f.batch || ""
+        };
+        if (f.sscc) return { kind: "sscc", sscc: f.sscc, details: details };
+        if (hasDetails(details)) return { kind: "details", details: details };
+        return null;
+      }
+      function parseParenthesized(code) {
+        if (code.indexOf("(") < 0) return null;
+        var fields = {}, found = false;
+        var pattern = /\((\d{2,4})\)([^(]*)/g, match;
+        while ((match = pattern.exec(code)) !== null) {
+          var ai = match[1], value = (match[2] || "").trim();
+          if (!value) continue;
+          found = true;
+          if (ai === "00") {
+            if (!isValidSscc(value)) return null;
+            fields.sscc = value;
+          } else if (ai === "02" || ai === "01") {
+            if (!isValidContent(value)) return null;
+            fields.contentCode = value;
+          } else if ((ai === "37" || ai === "30") && /^\d{1,8}$/.test(value)) {
+            fields.contentCount = Number(value);
+          } else if (ai === "15" || ai === "17") {
+            var iso = gs1DateToIso(value);
+            if (!iso) return null;
+            fields.bestBefore = iso;
+          } else if (ai === "10") {
+            fields.batch = value.slice(0, 30);
+          } else return null;
+        }
+        return found ? fieldsToParsed(fields) : null;
+      }
+      var FIXED_AI = { "00": 18, "01": 14, "02": 14, "15": 6, "17": 6 };
+      var VARIABLE_AI = { "37": true, "30": true, "10": true };
+      function parseRawGs1(code) {
+        var firstAi = code.slice(0, 2);
+        if (!(firstAi in FIXED_AI)) return null;
+        var fields = {}, rest = code;
+        while (rest.length >= 2) {
+          var ai = rest.slice(0, 2);
+          rest = rest.slice(2);
+          var fixed = FIXED_AI[ai], value;
+          if (fixed !== undefined) {
+            value = rest.slice(0, fixed);
+            if (value.length < fixed || !/^\d+$/.test(value)) return null;
+            rest = rest.slice(fixed);
+            if (rest.charAt(0) === "\u001d") rest = rest.slice(1);
+          } else if (VARIABLE_AI[ai]) {
+            var sep = rest.indexOf("\u001d");
+            value = sep >= 0 ? rest.slice(0, sep) : rest;
+            rest = sep >= 0 ? rest.slice(sep + 1) : "";
+            if (!value) return null;
+            if (sep < 0 && (ai === "37" || ai === "30")) {
+              var tail = /^(\d{1,8}?)(15\d{6}10.+)$/.exec(value);
+              if (tail && gs1DateToIso(tail[2].slice(2, 8))) {
+                value = tail[1];
+                rest = tail[2];
+              }
+            }
+          } else return null;
+          if (ai === "00") {
+            if (!isValidSscc(value)) return null;
+            fields.sscc = value;
+          } else if (ai === "01" || ai === "02") {
+            if (!isValidContent(value)) return null;
+            fields.contentCode = value;
+          } else if (ai === "37" || ai === "30") {
+            if (!/^\d{1,8}$/.test(value)) return null;
+            fields.contentCount = Number(value);
+          } else if (ai === "15" || ai === "17") {
+            var iso2 = gs1DateToIso(value);
+            if (!iso2) return null;
+            fields.bestBefore = iso2;
+          } else if (ai === "10") {
+            fields.batch = value.slice(0, 30);
+          }
+        }
+        if (rest.length > 0) return null;
+        return fieldsToParsed(fields);
+      }
+      function parseLabelCode(raw) {
+        var code = String(raw || "").trim().replace(/^\][A-Za-z]\d/, "");
+        if (!code) return { kind: "other", code: code };
+        var paren = parseParenthesized(code);
+        if (paren) return paren;
+        var compact = code.replace(/\s+/g, "");
+        var gs1 = parseRawGs1(compact);
+        if (gs1) return gs1;
+        if (isValidSscc(compact)) return { kind: "sscc", sscc: compact, details: emptyDetails() };
+        return { kind: "other", code: code };
+      }
+
+      /* ===== Słownik wód (kod zawartości z górnego kodu -> nazwa) =====
+         Rozpoznajemy po trzech ostatnich cyfrach kodu, tak jak Bogdan
+         odczytał je z etykiet. Nieznany kod pyta „Jaka to woda?”. */
+      var KNOWN_BY_SUFFIX = {
+        "389": "KRYNICZANKA 6X1,5L PET GAZ",
+        "358": "KRYNICZANKA 6X1,5L PET L/GAZ",
+        "280": "SŁOTWINKA LECZNICZA 3L KARTON",
+        "266": "JAN LECZNICZA 3L KARTON",
+        "273": "ZUBER LECZNICZA 3L KARTON",
+        "488": "SŁOTWINKA LECZNICZA 12X0,5L PET",
+        "518": "ACTIVE KRYNICZANKA 6X1,5L PET NISKONASYCONA",
+        "426": "KRYNICZANKA 12X0,5L PET L/GAZ",
+        "396": "SŁOTWINKA LECZNICZA 6X1,5L PET",
+        "082": "SZKŁO KRYNICZANKA EDDIE (24') L/GAZ 960X0,33L",
+        "402": "JAN LECZNICZA 6X1,5L PET",
+        "471": "JAN LECZNICZA 12X0,5L PET",
+        "013": "960X0,33L SZKŁO KRYNICZANKA EDDIE (24') GAZ"
+      };
+      /* Nazwy wpisane ręcznie zostają na tym telefonie także po
+         zamknięciu strony (localStorage), więc nowego produktu nie
+         trzeba uczyć przy każdym otwarciu skanera. */
+      var learnedNames = {};
+      try {
+        learnedNames = JSON.parse(
+          window.localStorage.getItem("kryniczanka-skaner-nazwy-wod") || "{}"
+        ) || {};
+      } catch (e) { learnedNames = {}; }
+      function saveLearnedNames() {
+        try {
+          window.localStorage.setItem(
+            "kryniczanka-skaner-nazwy-wod", JSON.stringify(learnedNames));
+        } catch (e) { /* bez pamięci przeglądarki działa jak wcześniej */ }
+      }
+      function productName(contentCode) {
+        if (!contentCode) return "";
+        if (learnedNames[contentCode]) return learnedNames[contentCode];
+        return KNOWN_BY_SUFFIX[contentCode.slice(-3)] || "";
+      }
+
+      /* ===== Stan sesji (tylko na tym ekranie) ===== */
+      var mode = "in";
+      var entries = [];
+      var pendingDetails = emptyDetails();
+      var currentEntry = null;      // ostatnia paleta — dopisujemy do niej kody etykiety
+      var currentEntryAt = 0;
+      var lastSeen = {};            // kod -> czas, żeby ten sam kod nie pikał w kółko
+      var seq = 0;
+
+      var $ = function (id) { return document.getElementById(id); };
+      var statusEl = $("status");
+
+      function setStatus(text, kind) {
+        statusEl.textContent = text;
+        statusEl.className = "status" + (kind ? " " + kind : "");
+      }
+      function flash(ok) {
+        var f = $("flash");
+        f.className = "flash on" + (ok ? "" : " bad");
+        setTimeout(function () { f.className = "flash"; }, 180);
+      }
+      var audioCtx = null;
+      function beep(ok) {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          function tone(freq, start, dur) {
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            osc.type = "square";
+            osc.frequency.value = freq;
+            var t = audioCtx.currentTime + start;
+            gain.gain.setValueAtTime(0.5, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            osc.connect(gain).connect(audioCtx.destination);
+            osc.start(t);
+            osc.stop(t + dur + 0.02);
+          }
+          if (ok) {
+            tone(1568, 0, 0.45); // poprawne: jeden dłuższy, wysoki sygnał
+          } else {
+            tone(392, 0, 0.12); // złe: dwa szybkie, niskie sygnały
+            tone(392, 0.18, 0.12);
+          }
+        } catch (e) { /* bez dźwięku też działa */ }
+        if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]);
+      }
+
+      function todayPl() {
+        return new Intl.DateTimeFormat("pl-PL", {
+          day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Warsaw"
+        }).format(new Date());
+      }
+      function who() { return $("who").value.trim(); }
+      function endpoint() { return $("endpoint").value.trim(); }
+
+      /* Wiersz jak w arkuszu: Data | SSCC | Nazwa | Liczba | Data ważności | Seria | Ruch | Kto */
+      function entryValues(e) {
+        return [
+          e.datePl,
+          e.sscc,
+          productName(e.details.contentCode),
+          e.details.contentCount !== null ? e.details.contentCount : "",
+          e.details.bestBefore ? isoToPl(e.details.bestBefore) : "",
+          e.details.batch || "",
+          e.direction === "in" ? "Przyjęcie" : "Wydanie",
+          e.who || ""
+        ];
+      }
+
+      function renderChecklist() {
+        var d = currentEntry && Date.now() - currentEntryAt < 120000
+          ? mergeDetails(pendingDetails, currentEntry.details)
+          : pendingDetails;
+        var name = productName(d.contentCode);
+        setCheck("chkContent", Boolean(d.contentCode),
+          d.contentCode
+            ? (name || "kod " + d.contentCode) + (d.contentCount !== null ? " · " + d.contentCount + " szt." : "")
+            : "jeszcze nie zeskanowany");
+        setCheck("chkDate", Boolean(d.bestBefore || d.batch),
+          d.bestBefore || d.batch
+            ? [d.bestBefore ? "ważność " + isoToPl(d.bestBefore) : "", d.batch ? "seria " + d.batch : ""].filter(Boolean).join(" · ")
+            : "jeszcze nie zeskanowany");
+        var ssccDone = Boolean(currentEntry && Date.now() - currentEntryAt < 120000);
+        setCheck("chkSscc", ssccDone,
+          ssccDone ? currentEntry.sscc + " — paleta zapisana" : "jeszcze nie zeskanowany");
+      }
+      function setCheck(id, done, detail) {
+        var li = $(id);
+        li.className = done ? "done" : "";
+        li.querySelector(".box").textContent = done ? "✓" : "";
+        $(id + "Detail").textContent = detail;
+      }
+
+      function renderEntries() {
+        var list = $("entries");
+        list.innerHTML = "";
+        $("emptyList").style.display = entries.length ? "none" : "";
+        var countIn = 0, countOut = 0;
+        entries.slice().reverse().forEach(function (e) {
+          if (e.direction === "in") countIn++; else countOut++;
+          var li = document.createElement("li");
+          li.className = "entry " + e.direction;
+          var name = productName(e.details.contentCode);
+          var meta = [e.sscc];
+          if (e.details.contentCount !== null) meta.push(e.details.contentCount + " szt.");
+          if (e.details.bestBefore) meta.push("ważność " + isoToPl(e.details.bestBefore));
+          if (e.details.batch) meta.push("seria " + e.details.batch);
+          if (e.who) meta.push(e.who);
+          var sentText = {
+            none: endpoint() ? "czeka na wysyłkę" : "tylko na tej liście",
+            sending: "wysyłanie…",
+            sent: "✓ wysłano do arkusza",
+            error: "nie wysłano — spróbuj ponownie"
+          }[e.sent];
+          li.innerHTML =
+            '<div class="top"><span class="dir"></span><span class="name"></span></div>' +
+            '<div class="meta"></div>' +
+            '<div class="row2"><span class="sent"></span>' +
+            '<button type="button" class="del">Usuń</button></div>';
+          li.querySelector(".dir").textContent = e.direction === "in" ? "Przyjęcie" : "Wydanie";
+          li.querySelector(".name").textContent = name || (e.details.contentCode ? "Kod " + e.details.contentCode : "Bez nazwy wody");
+          li.querySelector(".meta").textContent = meta.join(" · ");
+          var sentEl = li.querySelector(".sent");
+          sentEl.textContent = sentText;
+          sentEl.className = "sent" + (e.sent === "sent" ? " sent" : e.sent === "error" ? " error" : "");
+          li.querySelector(".del").addEventListener("click", function () {
+            entries = entries.filter(function (x) { return x !== e; });
+            if (currentEntry === e) { currentEntry = null; }
+            renderAll();
+            setStatus("Usunięto paletę " + e.sscc + " z tej listy." +
+              (e.sent === "sent" ? " W arkuszu wiersz trzeba usunąć ręcznie." : ""));
+          });
+          list.appendChild(li);
+        });
+        $("countIn").textContent = countIn;
+        $("countOut").textContent = countOut;
+        var has = entries.length > 0;
+        $("copyBtn").disabled = !has;
+        $("csvBtn").disabled = !has;
+        $("sendBtn").disabled = !has || !endpoint();
+        $("sendHint").textContent = !has ? "" :
+          endpoint()
+            ? "Palety wysyłają się same po zeskanowaniu. Przycisk powyżej wysyła jeszcze raz te, które czekają."
+            : "Bez adresu wysyłki palety nie trafiają same do arkusza. Skopiuj wiersze i wklej je w arkuszu albo ustaw połączenie poniżej.";
+      }
+      function renderConn() {
+        var el = $("connState");
+        if (endpoint()) {
+          el.textContent = "✓ Połączono: palety będą same dopisywać się do wspólnego arkusza.";
+          el.className = "conn-state ok";
+        } else {
+          el.textContent = "Brak adresu wysyłki — palety zostają tylko na liście na tej stronie.";
+          el.className = "conn-state off";
+        }
+      }
+      function renderAll() { renderChecklist(); renderEntries(); renderConn(); }
+
+      function maybeAskWater(contentCode) {
+        if (!contentCode || productName(contentCode)) {
+          $("askWater").className = "card ask-water";
+          return;
+        }
+        $("askWaterCode").textContent =
+          "Kod wody " + contentCode + " nie jest jeszcze znany. Wpisz nazwę z etykiety — zapamięta się na tym telefonie.";
+        $("askWater").className = "card ask-water show";
+        $("askWater").dataset.code = contentCode;
+      }
+      $("waterSaveBtn").addEventListener("click", function () {
+        var code = $("askWater").dataset.code || "";
+        var name = $("waterName").value.trim();
+        if (!code || !name) { setStatus("Wpisz nazwę wody.", "warn"); return; }
+        learnedNames[code] = name.toUpperCase();
+        saveLearnedNames();
+        $("waterName").value = "";
+        $("askWater").className = "card ask-water";
+        entries.forEach(function (e) {
+          if (e.details.contentCode === code && e.sent === "sent") sendEntry(e);
+        });
+        renderAll();
+        setStatus("Zapisano: " + learnedNames[code] + ". Skanuj dalej.", "ok");
+      });
+
+      /* ===== Wysyłka do arkusza przez Apps Script ===== */
+      function sendEntry(e) {
+        var url = endpoint();
+        if (!url) return Promise.resolve(false);
+        e.sent = "sending";
+        renderEntries();
+        return fetch(url, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ id: e.id, values: entryValues(e) })
+        }).then(function () {
+          e.sent = "sent";
+          renderEntries();
+          return true;
+        }).catch(function () {
+          e.sent = "error";
+          renderEntries();
+          return false;
+        });
+      }
+      $("sendBtn").addEventListener("click", function () {
+        var waiting = entries.filter(function (e) { return e.sent !== "sent"; });
+        if (!waiting.length) { setStatus("Wszystkie palety z listy są już wysłane.", "ok"); return; }
+        setStatus("Wysyłam " + waiting.length + " palet do arkusza…");
+        Promise.all(waiting.map(sendEntry)).then(function (results) {
+          var okCount = results.filter(Boolean).length;
+          setStatus(okCount === waiting.length
+            ? "Wysłano " + okCount + " palet do wspólnego arkusza."
+            : "Wysłano " + okCount + " z " + waiting.length + ". Sprawdź internet i spróbuj ponownie.",
+            okCount === waiting.length ? "ok" : "bad");
+        });
+      });
+
+      /* ===== Przyjęcie kodu (z aparatu albo ręcznie) ===== */
+      function handleCode(raw, manual) {
+        var parsed = parseLabelCode(raw);
+        var now = Date.now();
+        if (!manual) {
+          var key = String(raw).trim();
+          if (lastSeen[key] && now - lastSeen[key] < 3000) return;
+          lastSeen[key] = now;
+        }
+        if (parsed.kind === "other") {
+          beep(false); flash(false);
+          setStatus("To nie jest kod palety Kryniczanki — nie zapisano. Skanuj kody z etykiety palety, nie z butelek.", "bad");
+          return;
+        }
+        if (parsed.kind === "details") {
+          var fresh = currentEntry && now - currentEntryAt < 120000;
+          if (fresh) {
+            currentEntry.details = mergeDetails(currentEntry.details, parsed.details);
+            currentEntryAt = now;
+            if (currentEntry.sent === "sent") sendEntry(currentEntry);
+            beep(true); flash(true);
+            setStatus("Dopisano dane etykiety do palety " + currentEntry.sscc + ".", "ok");
+          } else {
+            pendingDetails = mergeDetails(pendingDetails, parsed.details);
+            beep(true); flash(true);
+            setStatus("Zeskanowano dane etykiety. Teraz zeskanuj dolny, najszerszy kod — numer palety.", "ok");
+          }
+          maybeAskWater(parsed.details.contentCode);
+          renderAll();
+          return;
+        }
+        // SSCC — zapis palety
+        if (!who()) {
+          beep(false); flash(false);
+          setStatus("Wpisz najpierw u góry, kto skanuje — potem zeskanuj paletę jeszcze raz.", "warn");
+          $("who").focus();
+          return;
+        }
+        var duplicate = entries.some(function (e) {
+          return e.sscc === parsed.sscc && e.direction === mode;
+        });
+        if (duplicate) {
+          beep(false); flash(false);
+          setStatus("Ta paleta jest już na liście jako " +
+            (mode === "in" ? "przyjęcie" : "wydanie") + " — nie zapisano drugi raz.", "bad");
+          return;
+        }
+        var details = mergeDetails(pendingDetails, parsed.details);
+        pendingDetails = emptyDetails();
+        // Gdy skanuje się tylko dolny kod (np. przy wydaniu), weź nazwę,
+        // liczbę, datę i serię z wcześniejszego wpisu tej samej palety.
+        if (!details.contentCode || !details.expiry) {
+          for (var pi = entries.length - 1; pi >= 0; pi--) {
+            if (entries[pi].sscc === parsed.sscc && entries[pi].details) {
+              details = mergeDetails(entries[pi].details, details);
+              break;
+            }
+          }
+        }
+        seq++;
+        var entry = {
+          id: "skaner-" + Date.now().toString(36) + "-" + seq,
+          sscc: parsed.sscc,
+          direction: mode,
+          details: details,
+          who: who(),
+          datePl: todayPl(),
+          sent: "none"
+        };
+        entries.push(entry);
+        currentEntry = entry;
+        currentEntryAt = now;
+        beep(true); flash(true);
+        var name = productName(details.contentCode);
+        setStatus(
+          (mode === "in" ? "Przyjęto paletę " : "Wydano paletę ") + entry.sscc +
+          (name ? " — " + name : "") +
+          ". Jeśli nie skanowałeś jeszcze górnego i środkowego kodu, zeskanuj je teraz, dopiszą się do tej palety.",
+          "ok");
+        maybeAskWater(details.contentCode);
+        renderAll();
+        if (endpoint()) sendEntry(entry);
+      }
+      window.__scanCode = handleCode; // do testów
+
+      $("manualBtn").addEventListener("click", function () {
+        var value = $("manualCode").value.trim();
+        if (!value) { setStatus("Wpisz numer palety z etykiety (18 cyfr).", "warn"); return; }
+        handleCode(value, true);
+        $("manualCode").value = "";
+      });
+      $("manualCode").addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") $("manualBtn").click();
+      });
+
+      /* ===== Tryb ===== */
+      function setMode(next) {
+        mode = next;
+        $("modeIn").setAttribute("aria-pressed", String(mode === "in"));
+        $("modeOut").setAttribute("aria-pressed", String(mode === "out"));
+        pendingDetails = emptyDetails();
+        currentEntry = null;
+        renderChecklist();
+        setStatus(mode === "in"
+          ? "Tryb PRZYJĘCIE. Skanuj kody z etykiety palety."
+          : "Tryb WYDANIE. Skanuj kody z etykiety palety.");
+      }
+      $("modeIn").addEventListener("click", function () { setMode("in"); });
+      $("modeOut").addEventListener("click", function () { setMode("out"); });
+
+      /* ===== Kopiowanie i CSV ===== */
+      function copyText(text, doneMsg) {
+        function fallback() {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); setStatus(doneMsg, "ok"); }
+          catch (e) { setStatus("Nie udało się skopiować. Pobierz listę jako CSV.", "bad"); }
+          document.body.removeChild(ta);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { setStatus(doneMsg, "ok"); }, fallback);
+        } else fallback();
+      }
+      $("copyBtn").addEventListener("click", function () {
+        var tsv = entries.map(function (e) { return entryValues(e).join("\t"); }).join("\n");
+        copyText(tsv, "Skopiowano " + entries.length + " wierszy. Otwórz arkusz, kliknij pierwszą pustą komórkę pod listą i wklej (przytrzymaj palcem → Wklej).");
+      });
+      $("csvBtn").addEventListener("click", function () {
+        var header = ["Data", "Numer palety (SSCC)", "Nazwa wody", "Liczba", "Data ważności", "Seria", "Ruch", "Kto skanował"];
+        function cell(v) { return '"' + String(v).replace(/"/g, '""') + '"'; }
+        var lines = [header.map(cell).join(";")].concat(
+          entries.map(function (e) { return entryValues(e).map(cell).join(";"); }));
+        var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "palety-kryniczanka-" + new Date().toISOString().slice(0, 10) + ".csv";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        setStatus("Pobrano listę palet jako plik CSV.", "ok");
+      });
+
+      /* ===== Kod Apps Script do wklejenia w arkuszu ===== */
+      var APPS_SCRIPT = [
+        "// Skaner palet Kryniczanka — dopisuje palety do zakładki Magazyn.",
+        "function doPost(e) {",
+        "  var data = JSON.parse(e.postData.contents);",
+        "  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Magazyn');",
+        "  var lastRow = sheet.getLastRow();",
+        "  var ids = lastRow > 1",
+        "    ? sheet.getRange(2, 9, lastRow - 1, 1).getValues()",
+        "    : [];",
+        "  for (var i = 0; i < ids.length; i++) {",
+        "    if (ids[i][0] === data.id) {",
+        "      sheet.getRange(i + 2, 1, 1, 8).setValues([data.values]);",
+        "      return ContentService.createTextOutput('poprawiono');",
+        "    }",
+        "  }",
+        "  sheet.appendRow(data.values.concat([data.id]));",
+        "  return ContentService.createTextOutput('dopisano');",
+        "}",
+        "",
+        "function doGet() {",
+        "  return ContentService.createTextOutput('Skaner palet Kryniczanka działa.');",
+        "}"
+      ].join("\n");
+      $("scriptCode").textContent = APPS_SCRIPT;
+      $("copyScriptBtn").addEventListener("click", function () {
+        copyText(APPS_SCRIPT, "Skopiowano kod. Wklej go w Apps Script wspólnego arkusza.");
+      });
+
+      /* Adres wysyłki może przyjść w linku (?arkusz=…), żeby drugi telefon
+         nie musiał nic wpisywać. */
+      /* Kto skanuje i adres wysyłki zostają na tym telefonie, żeby
+         przy kolejnym otwarciu strony nie wpisywać ich od nowa. */
+      try {
+        $("who").value =
+          window.localStorage.getItem("kryniczanka-skaner-kto") || "";
+        $("endpoint").value =
+          window.localStorage.getItem("kryniczanka-skaner-arkusz") || "";
+      } catch (e) { /* pola zostają puste */ }
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var fromLink = params.get("arkusz");
+        if (fromLink && /^https:\/\/script\.google\.com\//.test(fromLink)) {
+          $("endpoint").value = fromLink;
+        }
+      } catch (e) { /* brak parametru — zostaje zapisany adres */ }
+      $("who").addEventListener("input", function () {
+        try {
+          window.localStorage.setItem("kryniczanka-skaner-kto", $("who").value);
+        } catch (e) { /* bez pamięci przeglądarki działa jak wcześniej */ }
+      });
+      $("endpoint").addEventListener("input", function () {
+        try {
+          window.localStorage.setItem(
+            "kryniczanka-skaner-arkusz", $("endpoint").value.trim());
+        } catch (e) { /* bez pamięci przeglądarki działa jak wcześniej */ }
+        renderAll();
+      });
+
+      /* ===== Aparat i dekodowanie kodów =====
+         Tylko Code 128 (kody z etykiety palety), bez kodów z butelek.
+         Dwa silniki: BarcodeDetector wbudowany w telefon oraz ZXing. */
+      var stream = null, track = null, scanning = false, scanTimer = null;
+      var cameras = [], cameraIndex = 0;
+      var torchOn = false, digitalZoom = 1, opticalZoom = null;
+      var nativeDetector = null, zxingReaders = null, variantIndex = 0;
+      var canvas = document.createElement("canvas");
+      var video = $("video");
+
+      function makeNativeDetector() {
+        if (!("BarcodeDetector" in window)) return Promise.resolve(null);
+        var Ctor = window.BarcodeDetector;
+        function build(formats) {
+          try { return formats.length ? new Ctor({ formats: formats }) : null; }
+          catch (e) { return null; }
+        }
+        if (Ctor.getSupportedFormats) {
+          return Ctor.getSupportedFormats().then(function (supported) {
+            return build(["code_128"].filter(function (f) { return supported.indexOf(f) >= 0; }));
+          }).catch(function () { return build(["code_128"]); });
+        }
+        return Promise.resolve(build(["code_128"]));
+      }
+      function makeZxingReaders() {
+        if (typeof ZXing === "undefined" || !ZXing.MultiFormatReader) return null;
+        function reader(tryHarder) {
+          var hints = new Map();
+          hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.CODE_128]);
+          if (tryHarder) hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+          var r = new ZXing.MultiFormatReader();
+          r.setHints(hints);
+          return r;
+        }
+        return { fast: reader(false), hard: reader(true) };
+      }
+
+      function visibleRect() {
+        var fw = video.videoWidth, fh = video.videoHeight;
+        var box = video.getBoundingClientRect();
+        if (!fw || !fh || !box.width || !box.height) return null;
+        var scale = Math.max(box.width / fw, box.height / fh);
+        var sw = box.width / scale / digitalZoom;
+        var sh = box.height / scale / digitalZoom;
+        return { sx: (fw - sw) / 2, sy: (fh - sh) / 2, sw: sw, sh: sh };
+      }
+      function drawCrop(rect, maxWidth, rotate90, needPixels) {
+        var ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx || rect.sw < 8 || rect.sh < 8) return null;
+        var scale = Math.min(1, maxWidth / (rotate90 ? rect.sh : rect.sw));
+        var w = Math.max(1, Math.round((rotate90 ? rect.sh : rect.sw) * scale));
+        var h = Math.max(1, Math.round((rotate90 ? rect.sw : rect.sh) * scale));
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        if (rotate90) {
+          ctx.save();
+          ctx.translate(w / 2, h / 2);
+          ctx.rotate(Math.PI / 2);
+          ctx.drawImage(video, rect.sx, rect.sy, rect.sw, rect.sh, -h / 2, -w / 2, h, w);
+          ctx.restore();
+        } else {
+          ctx.drawImage(video, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, w, h);
+        }
+        if (!needPixels) return { width: w, height: h, lum: null };
+        var data = ctx.getImageData(0, 0, w, h).data;
+        var lum = new Uint8ClampedArray(w * h);
+        for (var i = 0, j = 0; i < lum.length; i++, j += 4) {
+          lum[i] = ((data[j] * 77 + data[j + 1] * 150 + data[j + 2] * 29) >> 8);
+        }
+        return { width: w, height: h, lum: lum };
+      }
+      function zxingDecode(drawn, reader, invert, globalBin) {
+        try {
+          var source = new ZXing.RGBLuminanceSource(drawn.lum, drawn.width, drawn.height);
+          if (invert) source = new ZXing.InvertedLuminanceSource(source);
+          var binarizer = globalBin
+            ? new ZXing.GlobalHistogramBinarizer(source)
+            : new ZXing.HybridBinarizer(source);
+          var text = reader.decodeWithState(new ZXing.BinaryBitmap(binarizer)).getText();
+          return text && text.trim() ? text : null;
+        } catch (e) {
+          return null;
+        } finally {
+          reader.reset();
+        }
+      }
+      var VARIANTS = [
+        { crop: "band", maxWidth: 1280, hard: false },
+        { crop: "frame", maxWidth: 1280, hard: false },
+        { crop: "band", maxWidth: 1280, hard: false, globalBin: true },
+        { crop: "center", maxWidth: 1280, hard: false },
+        { crop: "band", maxWidth: 1600, hard: false },
+        { crop: "frame", maxWidth: 900, hard: false },
+        { crop: "band", maxWidth: 1100, hard: true },
+        { crop: "frame", maxWidth: 1280, hard: false, invert: true },
+        { crop: "band", maxWidth: 1100, hard: true, rotate90: true }
+      ];
+      function subCrop(rect, kind) {
+        if (kind === "band") {
+          var sh = rect.sh * 0.55;
+          return { sx: rect.sx, sy: rect.sy + (rect.sh - sh) / 2, sw: rect.sw, sh: sh };
+        }
+        if (kind === "center") {
+          var sw = rect.sw * 0.72, sh2 = rect.sh * 0.72;
+          return { sx: rect.sx + (rect.sw - sw) / 2, sy: rect.sy + (rect.sh - sh2) / 2, sw: sw, sh: sh2 };
+        }
+        return rect;
+      }
+
+      function scanTick() {
+        if (!scanning) return;
+        var rect = visibleRect();
+        if (!rect || video.readyState < 2) { scanTimer = setTimeout(scanTick, 150); return; }
+        var decodeArea = {
+          sx: rect.sx + rect.sw * 0.02, sy: rect.sy + rect.sh * 0.05,
+          sw: rect.sw * 0.96, sh: rect.sh * 0.9
+        };
+        var jobs = [];
+        if (nativeDetector) {
+          var drawnNative = drawCrop(decodeArea, 1600, false, false);
+          if (drawnNative) {
+            jobs.push(nativeDetector.detect(canvas).then(function (codes) {
+              return codes && codes.length ? codes[0].rawValue : null;
+            }).catch(function () { return null; }));
+          }
+        }
+        if (zxingReaders) {
+          var variant = VARIANTS[variantIndex % VARIANTS.length];
+          variantIndex++;
+          var drawn = drawCrop(subCrop(decodeArea, variant.crop), variant.maxWidth, variant.rotate90, true);
+          if (drawn) {
+            var text = zxingDecode(drawn, variant.hard ? zxingReaders.hard : zxingReaders.fast,
+              variant.invert, variant.globalBin);
+            if (text) jobs.push(Promise.resolve(text));
+          }
+        }
+        Promise.all(jobs).then(function (results) {
+          var found = null;
+          for (var i = 0; i < results.length; i++) if (results[i]) { found = results[i]; break; }
+          if (found) handleCode(found, false);
+          if (scanning) scanTimer = setTimeout(scanTick, found ? 350 : 110);
+        });
+      }
+
+      function applyTorch() {
+        if (!track) return Promise.resolve(false);
+        return track.applyConstraints({ advanced: [{ torch: torchOn }] })
+          .then(function () { return true; })
+          .catch(function () { return false; });
+      }
+      function refreshTools() {
+        var on = Boolean(stream);
+        $("torchBtn").disabled = !on;
+        $("zoomBtn").disabled = !on;
+        $("stopBtn").disabled = !on;
+        $("cameraBtn").hidden = !(on && cameras.length > 1);
+        $("cameraBtn").disabled = !(on && cameras.length > 1);
+        $("torchBtn").setAttribute("aria-pressed", String(torchOn));
+        $("torchBtn").textContent = torchOn ? "Zgaś latarkę" : "Latarka";
+        $("zoomBtn").textContent = "Przybliż (" + digitalZoom.toFixed(1).replace(".", ",") + "×)";
+      }
+
+      function startCamera(deviceId) {
+        var constraints = {
+          audio: false,
+          video: deviceId
+            ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1440 } }
+            : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } }
+        };
+        return navigator.mediaDevices.getUserMedia(constraints).then(function (s) {
+          stream = s;
+          track = s.getVideoTracks()[0];
+          video.srcObject = s;
+          return video.play();
+        }).then(function () {
+          if (track && track.applyConstraints) {
+            track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(function () {});
+          }
+          var caps = track && track.getCapabilities ? track.getCapabilities() : {};
+          opticalZoom = caps && caps.zoom ? caps.zoom : null;
+          return navigator.mediaDevices.enumerateDevices().catch(function () { return []; });
+        }).then(function (devices) {
+          cameras = devices.filter(function (d) { return d.kind === "videoinput"; });
+          var currentId = track && track.getSettings ? track.getSettings().deviceId : null;
+          var idx = cameras.findIndex(function (d) { return d.deviceId === currentId; });
+          if (idx >= 0) cameraIndex = idx;
+          $("scannerStart").style.display = "none";
+          $("scanFrame").hidden = false;
+          scanning = true;
+          refreshTools();
+          scanTick();
+        });
+      }
+      function stopCamera() {
+        scanning = false;
+        if (scanTimer) clearTimeout(scanTimer);
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+        stream = null; track = null; torchOn = false;
+        video.srcObject = null;
+        $("scannerStart").style.display = "";
+        $("scanFrame").hidden = true;
+        refreshTools();
+      }
+
+      $("startBtn").addEventListener("click", function () {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setStatus("Ta przeglądarka nie udostępnia aparatu. Spróbuj w Chrome na telefonie albo wpisz numer palety ręcznie.", "bad");
+          return;
+        }
+        setStatus("Włączam aparat…");
+        Promise.all([makeNativeDetector(), Promise.resolve(makeZxingReaders())])
+          .then(function (engines) {
+            nativeDetector = engines[0];
+            zxingReaders = engines[1];
+            return startCamera(null);
+          })
+          .then(function () {
+            setStatus("Aparat działa. Trzymaj etykietę w ramce i skanuj kody jeden po drugim — dolny kod zapisuje paletę.", "ok");
+          })
+          .catch(function (err) {
+            setStatus(err && err.name === "NotAllowedError"
+              ? "Brak zgody na aparat. Zezwól na aparat w ustawieniach przeglądarki i spróbuj jeszcze raz."
+              : "Nie udało się włączyć aparatu. Spróbuj jeszcze raz albo wpisz numer palety ręcznie.", "bad");
+          });
+      });
+      $("stopBtn").addEventListener("click", function () {
+        stopCamera();
+        setStatus("Aparat wyłączony. Lista palet zostaje na tej stronie.");
+      });
+      $("torchBtn").addEventListener("click", function () {
+        torchOn = !torchOn;
+        refreshTools();
+        applyTorch().then(function (ok) {
+          if (!ok && torchOn) {
+            setStatus("Latarka nie zapaliła się — ten obiektyw nie ma lampy albo telefon jej tu nie udostępnia. Spróbuj przycisku „Obiektyw”. Skanowanie działa dalej bez niej.", "warn");
+          }
+        });
+      });
+      $("zoomBtn").addEventListener("click", function () {
+        digitalZoom = digitalZoom >= 2.4 ? 1 : Math.round((digitalZoom + 0.5) * 10) / 10;
+        video.style.transform = "scale(" + digitalZoom + ")";
+        if (opticalZoom && track) {
+          var target = Math.min(opticalZoom.max, Math.max(opticalZoom.min, digitalZoom));
+          track.applyConstraints({ advanced: [{ zoom: target }] }).catch(function () {});
+        }
+        refreshTools();
+      });
+      $("cameraBtn").addEventListener("click", function () {
+        if (cameras.length < 2) return;
+        cameraIndex = (cameraIndex + 1) % cameras.length;
+        var wasTorch = torchOn;
+        stopCamera();
+        startCamera(cameras[cameraIndex].deviceId).then(function () {
+          torchOn = wasTorch;
+          if (torchOn) applyTorch();
+          refreshTools();
+          setStatus("Przełączono obiektyw. Skanuj dalej.", "ok");
+        }).catch(function () {
+          setStatus("Nie udało się przełączyć obiektywu. Włącz aparat jeszcze raz.", "bad");
+        });
+      });
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden && stream) stopCamera();
+      });
+
+      renderAll();
+      refreshTools();
+    </script>
+  </body>
+</html>
