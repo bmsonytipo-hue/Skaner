@@ -817,8 +817,77 @@
         if (!pendingSscc) missing.push("dolny kod (numer palety)");
         return missing;
       }
+      var checkingSscc = "";
+      function checkInWarehouse(sscc) {
+        return new Promise(function (resolve) {
+          var url = endpoint();
+          if (!url) { resolve(false); return; }
+          var cb = "kryniczankaCheck" + Date.now();
+          var script = document.createElement("script");
+          var done = false;
+          function finish(value) {
+            if (done) return;
+            done = true;
+            delete window[cb];
+            script.remove();
+            resolve(value);
+          }
+          window[cb] = function (data) { finish(Boolean(data && data.wMagazynie)); };
+          script.onerror = function () { finish(false); };
+          setTimeout(function () { finish(false); }, 4000);
+          script.src = url + (url.indexOf("?") >= 0 ? "&" : "?") +
+            "check=" + encodeURIComponent(sscc) + "&callback=" + cb;
+          document.body.appendChild(script);
+        });
+      }
       function tryCompletePallet() {
         if (missingCodes().length) return false;
+        if (mode === "in") {
+          // Blokada podwójnego przyjęcia także na tym telefonie:
+          // paleta przyjęta tutaj i jeszcze niewysłana do arkusza
+          // (albo bez adresu arkusza) nie przyjmie się drugi raz.
+          var lastLocal = null;
+          entries.forEach(function (e) {
+            if (e.sscc === pendingSscc) lastLocal = e;
+          });
+          if (lastLocal && lastLocal.direction === "in" &&
+              (!endpoint() || lastLocal.sent !== "sent")) {
+            beep(false); flash(false);
+            setStatus("Ta paleta jest już w magazynie: " + pendingSscc +
+              ". Nie przyjęto drugi raz.", "bad");
+            pendingSscc = "";
+            pendingDetails = emptyDetails();
+            checkingSscc = "";
+            renderAll();
+            return true;
+          }
+          // Sprawdzenie w arkuszu już trwa dla tej palety — czekamy
+          // na wynik, ponowny odczyt kodu nie omija blokady.
+          if (endpoint() && checkingSscc === pendingSscc) return true;
+        }
+        if (mode === "in" && endpoint() && checkingSscc !== pendingSscc) {
+          var ssccToCheck = pendingSscc;
+          checkingSscc = ssccToCheck;
+          setStatus("Sprawdzam w magazynie paletę " + ssccToCheck + "…");
+          checkInWarehouse(ssccToCheck).then(function (inWarehouse) {
+            if (pendingSscc !== ssccToCheck) return;
+            if (inWarehouse) {
+              beep(false); flash(false);
+              setStatus("Ta paleta jest już w magazynie: " + ssccToCheck +
+                ". Nie przyjęto drugi raz.", "bad");
+              pendingSscc = "";
+              pendingDetails = emptyDetails();
+              checkingSscc = "";
+              renderAll();
+              return;
+            }
+            completePallet();
+          });
+          return true;
+        }
+        return completePallet();
+      }
+      function completePallet() {
         if (!who()) {
           beep(false); flash(false);
           setStatus("Wpisz najpierw u góry, kto skanuje — potem zeskanuj dowolny kod tej etykiety jeszcze raz.", "warn");
@@ -828,6 +897,7 @@
         var sscc = pendingSscc;
         var details = pendingDetails;
         pendingSscc = "";
+        checkingSscc = "";
         pendingDetails = emptyDetails();
         seq++;
         var entry = {
@@ -1009,6 +1079,45 @@
       /* ===== Kod Apps Script do wklejenia w arkuszu ===== */
       var APPS_SCRIPT = [
         "// Skaner palet Kryniczanka — dopisuje palety do zakładki Magazyn.",
+        "// Blokada podwójnego przyjęcia: paleta już w magazynie nie dopisze się drugi raz.",
+        "function stanPalety(sheet, sscc) {",
+        "  var lastRow = sheet.getLastRow();",
+        "  if (lastRow < 2) return '';",
+        "  var rows = sheet.getRange(2, 2, lastRow - 1, 6).getValues();",
+        "  var stan = '';",
+        "  for (var i = 0; i < rows.length; i++) {",
+        "    if (String(rows[i][0]) === String(sscc)) stan = rows[i][5];",
+        "  }",
+        "  return stan;",
+        "}",
+        "function aktualizujPodsumowanie(sheet) {",
+        "  var lastRow = sheet.getLastRow();",
+        "  var rows = lastRow > 1 ? sheet.getRange(2, 2, lastRow - 1, 6).getValues() : [];",
+        "  var palety = {};",
+        "  for (var i = 0; i < rows.length; i++) {",
+        "    var sscc = String(rows[i][0]);",
+        "    if (!sscc) continue;",
+        "    if (!palety[sscc]) palety[sscc] = { nazwa: '', liczba: 0, ruch: '' };",
+        "    if (rows[i][1]) palety[sscc].nazwa = rows[i][1];",
+        "    if (rows[i][2]) palety[sscc].liczba = Number(rows[i][2]) || 0;",
+        "    palety[sscc].ruch = rows[i][5];",
+        "  }",
+        "  var sumy = {};",
+        "  for (var k in palety) {",
+        "    if (palety[k].ruch !== 'Przyjęcie') continue;",
+        "    var n = palety[k].nazwa || 'Bez nazwy wody';",
+        "    if (!sumy[n]) sumy[n] = { palet: 0, sztuk: 0 };",
+        "    sumy[n].palet++;",
+        "    sumy[n].sztuk += palety[k].liczba;",
+        "  }",
+        "  var wynik = [['PODSUMOWANIE MAGAZYNU', 'Palet', 'Sztuk']];",
+        "  var nazwy = Object.keys(sumy).sort();",
+        "  for (var j = 0; j < nazwy.length; j++) {",
+        "    wynik.push([nazwy[j], sumy[nazwy[j]].palet, sumy[nazwy[j]].sztuk]);",
+        "  }",
+        "  sheet.getRange(1, 11, 8, 3).clearContent();",
+        "  sheet.getRange(1, 11, wynik.length, 3).setValues(wynik);",
+        "}",
         "function doPost(e) {",
         "  var data = JSON.parse(e.postData.contents);",
         "  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Magazyn');",
@@ -1019,14 +1128,55 @@
         "  for (var i = 0; i < ids.length; i++) {",
         "    if (ids[i][0] === data.id) {",
         "      sheet.getRange(i + 2, 1, 1, 8).setValues([data.values]);",
+        "      aktualizujPodsumowanie(sheet);",
         "      return ContentService.createTextOutput('poprawiono');",
         "    }",
         "  }",
+        "  if (data.values[6] === 'Przyjęcie' && stanPalety(sheet, data.values[1]) === 'Przyjęcie') {",
+        "    return ContentService.createTextOutput('ta paleta jest już w magazynie');",
+        "  }",
         "  sheet.appendRow(data.values.concat([data.id]));",
+        "  aktualizujPodsumowanie(sheet);",
         "  return ContentService.createTextOutput('dopisano');",
         "}",
         "",
-        "function doGet() {",
+        "function doGet(e) {",
+        "  var szukaj = e && e.parameter ? e.parameter.szukaj : '';",
+        "  if (szukaj) {",
+        "    var arkusz = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Magazyn');",
+        "    var ostatni = arkusz.getLastRow();",
+        "    var wiersze = ostatni > 1 ? arkusz.getRange(2, 1, ostatni - 1, 8).getValues() : [];",
+        "    var palety = {};",
+        "    for (var i = 0; i < wiersze.length; i++) {",
+        "      var sscc = String(wiersze[i][1]);",
+        "      if (!sscc) continue;",
+        "      if (!palety[sscc]) palety[sscc] = {};",
+        "      var d = palety[sscc];",
+        "      d.sscc = sscc;",
+        "      if (wiersze[i][2]) d.nazwa = wiersze[i][2];",
+        "      if (wiersze[i][3]) d.liczba = wiersze[i][3];",
+        "      if (wiersze[i][4]) d.data = String(wiersze[i][4]);",
+        "      if (wiersze[i][5]) d.seria = String(wiersze[i][5]);",
+        "      d.ruch = wiersze[i][6];",
+        "    }",
+        "    var trafienia = [];",
+        "    for (var k in palety) {",
+        "      var p = palety[k];",
+        "      if (p.ruch === 'Przyjęcie' && (p.data === szukaj || p.seria === szukaj)) trafienia.push(p);",
+        "    }",
+        "    var odpowiedz = JSON.stringify({ palety: trafienia });",
+        "    var cb2 = e.parameter.callback;",
+        "    return ContentService.createTextOutput(cb2 ? cb2 + '(' + odpowiedz + ')' : odpowiedz)",
+        "      .setMimeType(cb2 ? ContentService.MimeType.JAVASCRIPT : ContentService.MimeType.JSON);",
+        "  }",
+        "  var sscc = e && e.parameter ? e.parameter.check : '';",
+        "  if (sscc) {",
+        "    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Magazyn');",
+        "    var wynik = JSON.stringify({ wMagazynie: stanPalety(sheet, sscc) === 'Przyjęcie' });",
+        "    var cb = e.parameter.callback;",
+        "    return ContentService.createTextOutput(cb ? cb + '(' + wynik + ')' : wynik)",
+        "      .setMimeType(cb ? ContentService.MimeType.JAVASCRIPT : ContentService.MimeType.JSON);",
+        "  }",
         "  return ContentService.createTextOutput('Skaner palet Kryniczanka działa.');",
         "}"
       ].join("\n");
