@@ -321,7 +321,7 @@
       </div>
 
       <div class="status" id="status" role="status" aria-live="polite">
-        Wybierz PRZYJĘCIE albo WYDANIE i włącz aparat. Skanuj wszystkie trzy kody z etykiety — paleta zapisze się po dolnym, najszerszym kodzie.
+        Wybierz PRZYJĘCIE albo WYDANIE i włącz aparat. Skanuj wszystkie trzy kody z etykiety — paleta zapisze się dopiero po wszystkich trzech kodach.
       </div>
 
       <section class="card" aria-label="Bieżąca etykieta">
@@ -332,7 +332,7 @@
           <li id="chkSscc"><span class="box" aria-hidden="true"></span><span>Dolny kod — numer palety (SSCC)<small id="chkSsccDetail">jeszcze nie zeskanowany</small></span></li>
         </ul>
         <div class="manual-row">
-          <input type="text" id="manualCode" inputmode="numeric" placeholder="Kod nie czyta się? Wpisz numer palety ręcznie" aria-label="Wpisz kod ręcznie" />
+          <input type="text" id="manualCode" placeholder="Kod nie czyta się? Wpisz go ręcznie — każdy z trzech" aria-label="Wpisz kod ręcznie" />
           <button type="button" id="manualBtn">Dodaj</button>
         </div>
       </section>
@@ -397,7 +397,10 @@
       /* ===== Rozpoznawanie kodów z etykiety palety GS1-128 =====
          Górny kod:    (02)GTIN(37)liczba sztuk
          Środkowy kod: (15)data ważności(10)seria
-         Dolny kod:    (00)SSCC — tylko ten zapisuje paletę i tylko raz.
+         Dolny kod:    (00)SSCC — numer palety.
+         Wszystkie trzy kody są obowiązkowe: paleta zapisuje się
+         i wysyła do arkusza dopiero po komplecie, w dowolnej
+         kolejności (decyzja Bogdana 27.12.2026, tak samo w aplikacji).
          Paletą jest wyłącznie poprawny SSCC Kryniczanki: 18 cyfr,
          początek 05901115 i poprawna cyfra kontrolna GS1. Kody
          z butelek pod folią są odrzucane. */
@@ -586,8 +589,10 @@
       var mode = "in";
       var entries = [];
       var pendingDetails = emptyDetails();
-      var currentEntry = null;      // ostatnia paleta — dopisujemy do niej kody etykiety
+      var pendingSscc = "";   // numer palety czeka na pozostałe kody etykiety
+      var currentEntry = null;      // ostatnia zapisana paleta
       var currentEntryAt = 0;
+      var lastCompleted = null;     // komplet sprzed chwili — ta sama etykieta w kadrze nie zbiera się od nowa
       var lastSeen = {};            // kod -> czas, żeby ten sam kod nie pikał w kółko
       var seq = 0;
 
@@ -653,9 +658,14 @@
       }
 
       function renderChecklist() {
-        var d = currentEntry && Date.now() - currentEntryAt < 120000
-          ? mergeDetails(pendingDetails, currentEntry.details)
-          : pendingDetails;
+        /* Podczas zbierania pokazujemy tylko kody bieżącej etykiety —
+           kody poprzedniej palety nie mogą udawać zebranych. Po zapisie
+           lista pokazuje zapisaną paletę, dopóki nie zacznie się
+           zbieranie następnej. */
+        var collecting = Boolean(pendingSscc) || hasDetails(pendingDetails);
+        var saved = !collecting && currentEntry && Date.now() - currentEntryAt < 120000
+          ? currentEntry : null;
+        var d = collecting ? pendingDetails : saved ? saved.details : emptyDetails();
         var name = productName(d.contentCode);
         setCheck("chkContent", Boolean(d.contentCode),
           d.contentCode
@@ -665,9 +675,9 @@
           d.bestBefore || d.batch
             ? [d.bestBefore ? "ważność " + isoToPl(d.bestBefore) : "", d.batch ? "seria " + d.batch : ""].filter(Boolean).join(" · ")
             : "jeszcze nie zeskanowany");
-        var ssccDone = Boolean(currentEntry && Date.now() - currentEntryAt < 120000);
-        setCheck("chkSscc", ssccDone,
-          ssccDone ? currentEntry.sscc + " — paleta zapisana" : "jeszcze nie zeskanowany");
+        setCheck("chkSscc", Boolean(pendingSscc || saved),
+          pendingSscc ? pendingSscc + " — czeka na pozostałe kody"
+            : saved ? saved.sscc + " — paleta zapisana" : "jeszcze nie zeskanowany");
       }
       function setCheck(id, done, detail) {
         var li = $(id);
@@ -799,6 +809,56 @@
         });
       });
 
+      /* ===== Wszystkie trzy kody obowiązkowe ===== */
+      function missingCodes() {
+        var missing = [];
+        if (!pendingDetails.contentCode) missing.push("górny kod (nazwa wody)");
+        if (!pendingDetails.bestBefore && !pendingDetails.batch) missing.push("środkowy kod (data i seria)");
+        if (!pendingSscc) missing.push("dolny kod (numer palety)");
+        return missing;
+      }
+      function tryCompletePallet() {
+        if (missingCodes().length) return false;
+        if (!who()) {
+          beep(false); flash(false);
+          setStatus("Wpisz najpierw u góry, kto skanuje — potem zeskanuj dowolny kod tej etykiety jeszcze raz.", "warn");
+          $("who").focus();
+          return true;
+        }
+        var sscc = pendingSscc;
+        var details = pendingDetails;
+        pendingSscc = "";
+        pendingDetails = emptyDetails();
+        seq++;
+        var entry = {
+          id: "skaner-" + Date.now().toString(36) + "-" + seq,
+          sscc: sscc,
+          direction: mode,
+          details: details,
+          who: who(),
+          datePl: todayPl(),
+          sent: "none"
+        };
+        entries.push(entry);
+        currentEntry = entry;
+        currentEntryAt = Date.now();
+        lastCompleted = {
+          sscc: sscc, details: details, direction: mode, at: Date.now()
+        };
+        beep(true); flash(true);
+        var name = productName(details.contentCode);
+        setStatus((mode === "in" ? "Paleta przyjęta w całości: " : "Paleta wydana w całości: ") +
+          entry.sscc + (name ? " — " + name : "") + ". Skanuj następną paletę.", "ok");
+        maybeAskWater(details.contentCode);
+        renderAll();
+        if (endpoint()) sendEntry(entry);
+        return true;
+      }
+      function waitingStatus() {
+        setStatus("Zeskanowano. Brakuje jeszcze: " + missingCodes().join(", ") +
+          ". Paleta zapisze się po wszystkich trzech kodach.", "ok");
+      }
+
       /* ===== Przyjęcie kodu (z aparatu albo ręcznie) ===== */
       function handleCode(raw, manual) {
         var parsed = parseLabelCode(raw);
@@ -814,20 +874,30 @@
           return;
         }
         if (parsed.kind === "details") {
-          var fresh = currentEntry && now - currentEntryAt < 120000;
-          if (fresh) {
-            currentEntry.details = mergeDetails(currentEntry.details, parsed.details);
-            currentEntryAt = now;
-            if (currentEntry.sent === "sent") sendEntry(currentEntry);
-            beep(true); flash(true);
-            setStatus("Dopisano dane etykiety do palety " + currentEntry.sscc + ".", "ok");
-          } else {
-            pendingDetails = mergeDetails(pendingDetails, parsed.details);
-            beep(true); flash(true);
-            setStatus("Zeskanowano dane etykiety. Teraz zeskanuj dolny, najszerszy kod — numer palety.", "ok");
+          var d = parsed.details;
+          var sameAsPending =
+            (!d.contentCode || d.contentCode === pendingDetails.contentCode) &&
+            (d.contentCount === null || d.contentCount === pendingDetails.contentCount) &&
+            (!d.bestBefore || d.bestBefore === pendingDetails.bestBefore) &&
+            (!d.batch || d.batch === pendingDetails.batch);
+          /* Ten sam kod nadal w kadrze — nie pikamy w kółko. Przy
+             komplecie pozwalamy ponowić zapis (np. po wpisaniu, kto
+             skanuje). */
+          if (sameAsPending && hasDetails(pendingDetails) && missingCodes().length) return;
+          /* Górny/środkowy kod palety zapisanej przed chwilą nie
+             zaczyna zbierania nowej etykiety. */
+          if (!pendingSscc && !hasDetails(pendingDetails) && lastCompleted &&
+              lastCompleted.direction === mode && now - lastCompleted.at < 15000 &&
+              (!d.contentCode || d.contentCode === lastCompleted.details.contentCode) &&
+              (!d.bestBefore || d.bestBefore === lastCompleted.details.bestBefore) &&
+              (!d.batch || d.batch === lastCompleted.details.batch)) return;
+          pendingDetails = mergeDetails(pendingDetails, parsed.details);
+          beep(true); flash(true);
+          if (!tryCompletePallet()) {
+            waitingStatus();
+            maybeAskWater(parsed.details.contentCode);
+            renderAll();
           }
-          maybeAskWater(parsed.details.contentCode);
-          renderAll();
           return;
         }
         // SSCC — zapis palety
@@ -837,56 +907,45 @@
           $("who").focus();
           return;
         }
+        /* Ta sama etykieta nadal w kadrze po zapisie — bez błędu
+           i bez zbierania od nowa. */
+        if (!pendingSscc && !hasDetails(pendingDetails) && lastCompleted &&
+            lastCompleted.sscc === parsed.sscc &&
+            lastCompleted.direction === mode && now - lastCompleted.at < 15000) return;
+        /* Numer już zebrany, czekamy na pozostałe kody — bez pikania
+           w kółko; przy komplecie pozwalamy ponowić zapis. */
+        if (parsed.sscc === pendingSscc && missingCodes().length) return;
         var duplicate = entries.some(function (e) {
           return e.sscc === parsed.sscc && e.direction === mode;
         });
         if (duplicate) {
           beep(false); flash(false);
+          /* Dane tej etykiety nie mogą przejść na następną paletę. */
+          pendingSscc = "";
+          pendingDetails = emptyDetails();
+          renderAll();
           setStatus("Ta paleta jest już na liście jako " +
             (mode === "in" ? "przyjęcie" : "wydanie") + " — nie zapisano drugi raz.", "bad");
           return;
         }
-        var details = mergeDetails(pendingDetails, parsed.details);
-        pendingDetails = emptyDetails();
-        // Gdy skanuje się tylko dolny kod (np. przy wydaniu), weź nazwę,
-        // liczbę, datę i serię z wcześniejszego wpisu tej samej palety.
-        if (!details.contentCode || !details.expiry) {
-          for (var pi = entries.length - 1; pi >= 0; pi--) {
-            if (entries[pi].sscc === parsed.sscc && entries[pi].details) {
-              details = mergeDetails(entries[pi].details, details);
-              break;
-            }
-          }
+        /* Inny numer niż zbierany: poprzednia etykieta niedokończona,
+           zaczynamy nową, żeby dane dwóch palet się nie pomieszały. */
+        if (pendingSscc && parsed.sscc !== pendingSscc) {
+          pendingDetails = emptyDetails();
         }
-        seq++;
-        var entry = {
-          id: "skaner-" + Date.now().toString(36) + "-" + seq,
-          sscc: parsed.sscc,
-          direction: mode,
-          details: details,
-          who: who(),
-          datePl: todayPl(),
-          sent: "none"
-        };
-        entries.push(entry);
-        currentEntry = entry;
-        currentEntryAt = now;
+        pendingSscc = parsed.sscc;
+        pendingDetails = mergeDetails(pendingDetails, parsed.details);
         beep(true); flash(true);
-        var name = productName(details.contentCode);
-        setStatus(
-          (mode === "in" ? "Przyjęto paletę " : "Wydano paletę ") + entry.sscc +
-          (name ? " — " + name : "") +
-          ". Jeśli nie skanowałeś jeszcze górnego i środkowego kodu, zeskanuj je teraz, dopiszą się do tej palety.",
-          "ok");
-        maybeAskWater(details.contentCode);
-        renderAll();
-        if (endpoint()) sendEntry(entry);
+        if (!tryCompletePallet()) {
+          waitingStatus();
+          renderAll();
+        }
       }
       window.__scanCode = handleCode; // do testów
 
       $("manualBtn").addEventListener("click", function () {
         var value = $("manualCode").value.trim();
-        if (!value) { setStatus("Wpisz numer palety z etykiety (18 cyfr).", "warn"); return; }
+        if (!value) { setStatus("Wpisz kod z etykiety — górny, środkowy albo dolny.", "warn"); return; }
         handleCode(value, true);
         $("manualCode").value = "";
       });
@@ -900,7 +959,9 @@
         $("modeIn").setAttribute("aria-pressed", String(mode === "in"));
         $("modeOut").setAttribute("aria-pressed", String(mode === "out"));
         pendingDetails = emptyDetails();
+        pendingSscc = "";
         currentEntry = null;
+        lastCompleted = null;
         renderChecklist();
         setStatus(mode === "in"
           ? "Tryb PRZYJĘCIE. Skanuj kody z etykiety palety."
@@ -1221,7 +1282,7 @@
             return startCamera(null);
           })
           .then(function () {
-            setStatus("Aparat działa. Trzymaj etykietę w ramce i skanuj kody jeden po drugim — dolny kod zapisuje paletę.", "ok");
+            setStatus("Aparat działa. Trzymaj etykietę w ramce i skanuj wszystkie trzy kody jeden po drugim — paleta zapisze się dopiero po komplecie.", "ok");
           })
           .catch(function (err) {
             setStatus(err && err.name === "NotAllowedError"
