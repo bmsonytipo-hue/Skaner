@@ -1189,8 +1189,10 @@
           /* Szybka ścieżka: detektor wbudowany w telefon czyta prosto
              z obrazu aparatu, bez kopiowania klatek na canvas. */
           jobs.push(nativeDetector.detect(video).then(function (codes) {
-            return codes && codes.length ? codes[0].rawValue : null;
-          }).catch(function () { return null; }));
+            /* Wszystkie kody widoczne w kadrze naraz, nie tylko pierwszy:
+               górny i środkowy nie muszą czekać na kolejne klatki. */
+            return codes ? codes.map(function (c) { return c.rawValue; }) : [];
+          }).catch(function () { return []; }));
         }
         /* ZXing jest wolniejszy, więc gdy działa detektor telefonu,
            pomaga tylko co trzecią klatkę; bez detektora pracuje co klatkę. */
@@ -1202,14 +1204,18 @@
           if (drawn) {
             var text = zxingDecode(drawn, variant.hard ? zxingReaders.hard : zxingReaders.fast,
               variant.invert, variant.globalBin);
-            if (text) jobs.push(Promise.resolve(text));
+            if (text) jobs.push(Promise.resolve([text]));
           }
         }
         Promise.all(jobs).then(function (results) {
-          var found = null;
-          for (var i = 0; i < results.length; i++) if (results[i]) { found = results[i]; break; }
-          if (found) handleCode(found, false);
-          if (scanning) scanTimer = setTimeout(scanTick, found ? 300 : 50);
+          var found = [];
+          results.forEach(function (r) {
+            (Array.isArray(r) ? r : [r]).forEach(function (code) {
+              if (code && found.indexOf(code) < 0) found.push(code);
+            });
+          });
+          found.forEach(function (code) { handleCode(code, false); });
+          if (scanning) scanTimer = setTimeout(scanTick, found.length ? 250 : 50);
         });
       }
 
