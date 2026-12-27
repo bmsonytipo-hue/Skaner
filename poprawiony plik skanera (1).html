@@ -1174,27 +1174,31 @@
         return rect;
       }
 
+      var tickCount = 0;
       function scanTick() {
         if (!scanning) return;
         var rect = visibleRect();
-        if (!rect || video.readyState < 2) { scanTimer = setTimeout(scanTick, 150); return; }
+        if (!rect || video.readyState < 2) { scanTimer = setTimeout(scanTick, 120); return; }
+        tickCount++;
         var decodeArea = {
           sx: rect.sx + rect.sw * 0.02, sy: rect.sy + rect.sh * 0.05,
           sw: rect.sw * 0.96, sh: rect.sh * 0.9
         };
         var jobs = [];
         if (nativeDetector) {
-          var drawnNative = drawCrop(decodeArea, 1600, false, false);
-          if (drawnNative) {
-            jobs.push(nativeDetector.detect(canvas).then(function (codes) {
-              return codes && codes.length ? codes[0].rawValue : null;
-            }).catch(function () { return null; }));
-          }
+          /* Szybka ścieżka: detektor wbudowany w telefon czyta prosto
+             z obrazu aparatu, bez kopiowania klatek na canvas. */
+          jobs.push(nativeDetector.detect(video).then(function (codes) {
+            return codes && codes.length ? codes[0].rawValue : null;
+          }).catch(function () { return null; }));
         }
-        if (zxingReaders) {
+        /* ZXing jest wolniejszy, więc gdy działa detektor telefonu,
+           pomaga tylko co trzecią klatkę; bez detektora pracuje co klatkę. */
+        if (zxingReaders && (!nativeDetector || tickCount % 3 === 0)) {
           var variant = VARIANTS[variantIndex % VARIANTS.length];
           variantIndex++;
-          var drawn = drawCrop(subCrop(decodeArea, variant.crop), variant.maxWidth, variant.rotate90, true);
+          var drawn = drawCrop(subCrop(decodeArea, variant.crop),
+            Math.min(variant.maxWidth, 1024), variant.rotate90, true);
           if (drawn) {
             var text = zxingDecode(drawn, variant.hard ? zxingReaders.hard : zxingReaders.fast,
               variant.invert, variant.globalBin);
@@ -1205,7 +1209,7 @@
           var found = null;
           for (var i = 0; i < results.length; i++) if (results[i]) { found = results[i]; break; }
           if (found) handleCode(found, false);
-          if (scanning) scanTimer = setTimeout(scanTick, found ? 350 : 110);
+          if (scanning) scanTimer = setTimeout(scanTick, found ? 300 : 50);
         });
       }
 
