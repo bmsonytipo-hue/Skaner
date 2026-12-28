@@ -239,6 +239,7 @@
       }
       .entry.in { background: var(--green-bg); border-color: var(--green); }
       .entry.out { background: var(--red-bg); border-color: var(--red); }
+      .entry.partial { background: #fff3b0; border-color: #d9a400; }
       .entry .top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
       .entry .dir { font-weight: 800; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.04em; }
       .entry.in .dir { color: var(--green); }
@@ -332,8 +333,12 @@
           <li id="chkSscc"><span class="box" aria-hidden="true"></span><span>Dolny kod — numer palety (SSCC)<small id="chkSsccDetail">jeszcze nie zeskanowany</small></span></li>
         </ul>
         <div class="manual-row">
-          <input type="text" id="manualCode" placeholder="Kod nie czyta się? Wpisz go ręcznie — każdy z trzech" aria-label="Wpisz kod ręcznie" />
+          <input type="text" id="manualCode" placeholder="Skaner ręczny" aria-label="Wpisz kod ręcznie" />
           <button type="button" id="manualBtn">Dodaj</button>
+        </div>
+        <div class="manual-row">
+          <button type="button" class="tool-btn" id="partialBtn" aria-pressed="false">Niepełna paleta</button>
+          <input type="number" id="partialCount" min="1" step="1" inputmode="numeric" placeholder="Ile zgrzewek naprawdę? (puste = ilość z etykiety)" aria-label="Rzeczywista liczba zgrzewek na niepełnej palecie" disabled />
         </div>
       </section>
 
@@ -556,6 +561,7 @@
         "266": "JAN LECZNICZA 3L KARTON",
         "273": "ZUBER LECZNICZA 3L KARTON",
         "488": "SŁOTWINKA LECZNICZA 12X0,5L PET",
+        "495": "ZUBER LECZNICZA 12X0,5L PET",
         "518": "ACTIVE KRYNICZANKA 6X1,5L PET NISKONASYCONA",
         "426": "KRYNICZANKA 12X0,5L PET L/GAZ",
         "396": "SŁOTWINKA LECZNICZA 6X1,5L PET",
@@ -590,10 +596,13 @@
       var entries = [];
       var pendingDetails = emptyDetails();
       var pendingSscc = "";   // numer palety czeka na pozostałe kody etykiety
+      var pendingName = "";   // nazwa wody pobrana z arkusza przy wydaniu samym numerem palety
       var currentEntry = null;      // ostatnia zapisana paleta
       var currentEntryAt = 0;
       var lastCompleted = null;     // komplet sprzed chwili — ta sama etykieta w kadrze nie zbiera się od nowa
+      var blockedLabel = null;      // etykieta przyjęta na zielono albo odrzucona na czerwono — nie sczytujemy jej drugi raz
       var lastSeen = {};            // kod -> czas, żeby ten sam kod nie pikał w kółko
+      var partialArmed = false;     // następna paleta jest niepełna (końcówka produkcji)
       var seq = 0;
 
       var $ = function (id) { return document.getElementById(id); };
@@ -643,17 +652,18 @@
       function who() { return $("who").value.trim(); }
       function endpoint() { return $("endpoint").value.trim(); }
 
-      /* Wiersz jak w arkuszu: Data | SSCC | Nazwa | Liczba | Data ważności | Seria | Ruch | Kto */
+      /* Wiersz jak w arkuszu: Data | SSCC | Nazwa | Liczba | Data ważności | Seria | Ruch | Kto | Uwagi */
       function entryValues(e) {
         return [
           e.datePl,
           e.sscc,
-          productName(e.details.contentCode),
+          productName(e.details.contentCode) || e.name || "",
           e.details.contentCount !== null ? e.details.contentCount : "",
           e.details.bestBefore ? isoToPl(e.details.bestBefore) : "",
           e.details.batch || "",
           e.direction === "in" ? "Przyjęcie" : "Wydanie",
-          e.who || ""
+          e.who || "",
+          e.note || ""
         ];
       }
 
@@ -666,9 +676,9 @@
         var saved = !collecting && currentEntry && Date.now() - currentEntryAt < 120000
           ? currentEntry : null;
         var d = collecting ? pendingDetails : saved ? saved.details : emptyDetails();
-        var name = productName(d.contentCode);
-        setCheck("chkContent", Boolean(d.contentCode),
-          d.contentCode
+        var name = productName(d.contentCode) || (collecting ? pendingName : saved ? saved.name || "" : "");
+        setCheck("chkContent", Boolean(d.contentCode || name),
+          d.contentCode || name
             ? (name || "kod " + d.contentCode) + (d.contentCount !== null ? " · " + d.contentCount + " szt." : "")
             : "jeszcze nie zeskanowany");
         setCheck("chkDate", Boolean(d.bestBefore || d.batch),
@@ -694,12 +704,14 @@
         entries.slice().reverse().forEach(function (e) {
           if (e.direction === "in") countIn++; else countOut++;
           var li = document.createElement("li");
-          li.className = "entry " + e.direction;
-          var name = productName(e.details.contentCode);
+          li.className = "entry " + e.direction +
+            (e.note && (e.note.indexOf("Niepełna") === 0 || e.note.indexOf("Poprawiona") === 0) ? " partial" : "");
+          var name = productName(e.details.contentCode) || e.name || "";
           var meta = [e.sscc];
           if (e.details.contentCount !== null) meta.push(e.details.contentCount + " szt.");
           if (e.details.bestBefore) meta.push("ważność " + isoToPl(e.details.bestBefore));
           if (e.details.batch) meta.push("seria " + e.details.batch);
+          if (e.note) meta.push(e.note);
           if (e.who) meta.push(e.who);
           var sentText = {
             none: endpoint() ? "czeka na wysyłkę" : "tylko na tej liście",
@@ -711,6 +723,7 @@
             '<div class="top"><span class="dir"></span><span class="name"></span></div>' +
             '<div class="meta"></div>' +
             '<div class="row2"><span class="sent"></span>' +
+            '<button type="button" class="fix">Popraw ilość</button>' +
             '<button type="button" class="del">Usuń</button></div>';
           li.querySelector(".dir").textContent = e.direction === "in" ? "Przyjęcie" : "Wydanie";
           li.querySelector(".name").textContent = name || (e.details.contentCode ? "Kod " + e.details.contentCode : "Bez nazwy wody");
@@ -718,6 +731,39 @@
           var sentEl = li.querySelector(".sent");
           sentEl.textContent = sentText;
           sentEl.className = "sent" + (e.sent === "sent" ? " sent" : e.sent === "error" ? " error" : "");
+          li.querySelector(".fix").addEventListener("click", function () {
+            /* Poprawka ilości po wysłaniu: ten sam wpis wysyła się
+               jeszcze raz z tym samym ID, więc arkusz poprawia ten
+               sam wiersz i przelicza podsumowanie — bez dubla. */
+            var current = e.details.contentCount !== null ? e.details.contentCount : "";
+            var answer = window.prompt(
+              "Ile zgrzewek naprawdę jest na palecie " + e.sscc + "?", current);
+            if (answer === null) return;
+            var realCount = Number(String(answer).trim());
+            if (!Number.isInteger(realCount) || realCount < 1) {
+              setStatus("Poprawka nie zapisana: wpisz całą liczbę zgrzewek, co najmniej 1.", "warn");
+              return;
+            }
+            if (realCount === e.details.contentCount) {
+              setStatus("Ilość bez zmian: " + realCount + " szt. na palecie " + e.sscc + ".");
+              return;
+            }
+            var wasCount = e.details.contentCount;
+            e.details = mergeDetails(e.details, { contentCount: realCount });
+            if (!e.note) e.note = "Poprawiona ilość (było " + wasCount + ")";
+            renderAll();
+            if (endpoint()) {
+              e.sent = "none";
+              sendEntry(e).then(function () {
+                setStatus("Poprawiono ilość palety " + e.sscc + " na " + realCount +
+                  " szt. i wysłano poprawkę do arkusza — ten sam wiersz, podsumowanie przeliczone.", "ok");
+                renderAll();
+              });
+            } else {
+              setStatus("Poprawiono ilość palety " + e.sscc + " na " + realCount +
+                " szt. na tej liście. Bez adresu wysyłki w arkuszu trzeba poprawić ręcznie.", "warn");
+            }
+          });
           li.querySelector(".del").addEventListener("click", function () {
             entries = entries.filter(function (x) { return x !== e; });
             if (currentEntry === e) { currentEntry = null; }
@@ -818,10 +864,34 @@
         return missing;
       }
       var checkingSscc = "";
+      /* Po zielonym przyjęciu albo czerwonym odrzuceniu (paleta już
+         w magazynie) ta sama etykieta przed aparatem nie zbiera się
+         od nowa i nie jest sprawdzana ani wysyłana ponownie, a
+         komunikat zostaje na ekranie bez pikania. Każdy ponowny
+         odczyt tej etykiety przedłuża zatrzymanie, więc nie ma
+         limitu czasu, dopóki jest w kadrze. Blokadę zdejmuje
+         dopiero inna paleta, zmiana trybu albo odsunięcie aparatu
+         tak, że etykiety nie widać przez ponad 10 sekund — wtedy
+         ponowne skierowanie aparatu na nią jest nowym, świadomym
+         skanem. */
+      function sameLabelDetails(d, ref) {
+        return (!d.contentCode || d.contentCode === ref.contentCode) &&
+          (d.contentCount === null || d.contentCount === ref.contentCount) &&
+          (!d.bestBefore || d.bestBefore === ref.bestBefore) &&
+          (!d.batch || d.batch === ref.batch);
+      }
+      function rememberBlockedLabel(sscc, details) {
+        blockedLabel = {
+          sscc: sscc,
+          details: mergeDetails(emptyDetails(), details || emptyDetails()),
+          direction: mode,
+          lastSeenAt: Date.now()
+        };
+      }
       function checkInWarehouse(sscc) {
         return new Promise(function (resolve) {
           var url = endpoint();
-          if (!url) { resolve(false); return; }
+          if (!url) { resolve(null); return; }
           var cb = "kryniczankaCheck" + Date.now();
           var script = document.createElement("script");
           var done = false;
@@ -832,15 +902,59 @@
             script.remove();
             resolve(value);
           }
-          window[cb] = function (data) { finish(Boolean(data && data.wMagazynie)); };
-          script.onerror = function () { finish(false); };
-          setTimeout(function () { finish(false); }, 4000);
+          window[cb] = function (data) { finish(data || null); };
+          script.onerror = function () { finish(null); };
+          setTimeout(function () { finish(null); }, 4000);
           script.src = url + (url.indexOf("?") >= 0 ? "&" : "?") +
             "check=" + encodeURIComponent(sscc) + "&callback=" + cb;
           document.body.appendChild(script);
         });
       }
       function tryCompletePallet() {
+        /* Wydanie samym dolnym kodem: arkusz zna tę paletę z
+           przyjęcia, więc nazwę wody, liczbę, datę i serię
+           pobieramy z arkusza i nie trzeba skanować dwóch
+           pozostałych kodów. Bez połączenia z arkuszem albo gdy
+           palety nie ma na stanie, obowiązują dalej 3 kody. */
+        if (mode === "out" && pendingSscc && missingCodes().length &&
+            endpoint() && checkingSscc !== pendingSscc) {
+          var ssccOut = pendingSscc;
+          checkingSscc = ssccOut;
+          setStatus("Sprawdzam w magazynie paletę " + ssccOut + "…");
+          checkInWarehouse(ssccOut).then(function (wynik) {
+            if (pendingSscc !== ssccOut || mode !== "out") return;
+            checkingSscc = "";
+            if (wynik && wynik.wMagazynie && wynik.paleta) {
+              var p = wynik.paleta;
+              var iso = "";
+              var m = String(p.data || "").match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+              if (m) iso = m[3] + "-" + m[2] + "-" + m[1];
+              pendingName = p.nazwa || "";
+              pendingDetails = mergeDetails(pendingDetails, {
+                contentCount: p.liczba ? Number(p.liczba) : null,
+                bestBefore: iso,
+                batch: p.seria || ""
+              });
+              if (!pendingDetails.contentCode) pendingDetails.contentCode = "z-arkusza";
+              completePallet();
+              return;
+            }
+            if (wynik && !wynik.wMagazynie) {
+              rememberBlockedLabel(ssccOut, pendingDetails);
+              beep(false); flash(false);
+              setStatus("Tej palety nie ma w magazynie: " + ssccOut +
+                ". Nie wydano. Sprawdź numer albo zeskanuj wszystkie 3 kody.", "bad");
+              pendingSscc = "";
+              pendingDetails = emptyDetails();
+              pendingName = "";
+              renderAll();
+              return;
+            }
+            waitingStatus();
+            renderAll();
+          });
+          return true;
+        }
         if (missingCodes().length) return false;
         if (mode === "in") {
           // Blokada podwójnego przyjęcia także na tym telefonie:
@@ -852,9 +966,10 @@
           });
           if (lastLocal && lastLocal.direction === "in" &&
               (!endpoint() || lastLocal.sent !== "sent")) {
+            rememberBlockedLabel(pendingSscc, pendingDetails);
             beep(false); flash(false);
             setStatus("Ta paleta jest już w magazynie: " + pendingSscc +
-              ". Nie przyjęto drugi raz.", "bad");
+              ". Nie przyjęto drugi raz. Skanuj następną paletę.", "bad");
             pendingSscc = "";
             pendingDetails = emptyDetails();
             checkingSscc = "";
@@ -867,14 +982,16 @@
         }
         if (mode === "in" && endpoint() && checkingSscc !== pendingSscc) {
           var ssccToCheck = pendingSscc;
+          var detailsToCheck = pendingDetails;
           checkingSscc = ssccToCheck;
           setStatus("Sprawdzam w magazynie paletę " + ssccToCheck + "…");
-          checkInWarehouse(ssccToCheck).then(function (inWarehouse) {
+          checkInWarehouse(ssccToCheck).then(function (wynik) {
             if (pendingSscc !== ssccToCheck) return;
-            if (inWarehouse) {
+            if (wynik && wynik.wMagazynie) {
+              rememberBlockedLabel(ssccToCheck, detailsToCheck);
               beep(false); flash(false);
               setStatus("Ta paleta jest już w magazynie: " + ssccToCheck +
-                ". Nie przyjęto drugi raz.", "bad");
+                ". Nie przyjęto drugi raz. Skanuj następną paletę.", "bad");
               pendingSscc = "";
               pendingDetails = emptyDetails();
               checkingSscc = "";
@@ -896,6 +1013,32 @@
         }
         var sscc = pendingSscc;
         var details = pendingDetails;
+        /* Niepełna paleta: jeden wiersz, rzeczywista liczba
+           zgrzewek i uwaga. Puste pole ilości = ilość z etykiety
+           jest już prawdziwa, zostaje sama uwaga. */
+        var note = "";
+        if (partialArmed) {
+          var rawCount = $("partialCount").value.trim();
+          if (rawCount) {
+            var realCount = Number(rawCount);
+            if (!Number.isInteger(realCount) || realCount < 1) {
+              beep(false); flash(false);
+              setStatus("Wpisz, ile zgrzewek naprawdę jest na niepełnej palecie — cała liczba, co najmniej 1. Potem zeskanuj dowolny kod tej etykiety jeszcze raz.", "warn");
+              $("partialCount").focus();
+              return true;
+            }
+            note = "Niepełna – końcówka produkcji (pełna " +
+              (details.contentCount !== null ? details.contentCount : "?") + ")";
+            details = mergeDetails(details, { contentCount: realCount });
+          } else {
+            note = "Niepełna – końcówka produkcji";
+          }
+        }
+        /* Zielone zatrzymanie: ta etykieta przed aparatem nie
+           zbiera się od nowa, dopóki jest w kadrze. */
+        rememberBlockedLabel(sscc, pendingDetails);
+        var entryName = pendingName;
+        pendingName = "";
         pendingSscc = "";
         checkingSscc = "";
         pendingDetails = emptyDetails();
@@ -905,10 +1048,13 @@
           sscc: sscc,
           direction: mode,
           details: details,
+          name: entryName,
+          note: note,
           who: who(),
           datePl: todayPl(),
           sent: "none"
         };
+        if (partialArmed) setPartial(false);
         entries.push(entry);
         currentEntry = entry;
         currentEntryAt = Date.now();
@@ -916,9 +1062,11 @@
           sscc: sscc, details: details, direction: mode, at: Date.now()
         };
         beep(true); flash(true);
-        var name = productName(details.contentCode);
-        setStatus((mode === "in" ? "Paleta przyjęta w całości: " : "Paleta wydana w całości: ") +
-          entry.sscc + (name ? " — " + name : "") + ". Skanuj następną paletę.", "ok");
+        var name = productName(details.contentCode) || entryName;
+        setStatus((mode === "in" ? "Paleta przyjęta w całości: " : "Paleta wydana: ") +
+          entry.sscc + (name ? " — " + name : "") +
+          (note ? " · " + note + " · " + details.contentCount + " szt" : "") +
+          ". Skanuj następną paletę.", "ok");
         maybeAskWater(details.contentCode);
         renderAll();
         if (endpoint()) sendEntry(entry);
@@ -934,6 +1082,23 @@
         var parsed = parseLabelCode(raw);
         var now = Date.now();
         if (!manual) {
+          if (blockedLabel && now - blockedLabel.lastSeenAt > 10000) {
+            blockedLabel = null;
+          }
+          if (blockedLabel && blockedLabel.direction === mode) {
+            if (parsed.kind === "sscc" && parsed.sscc === blockedLabel.sscc) {
+              blockedLabel.lastSeenAt = now;
+              return;
+            }
+            if (parsed.kind === "details" && hasDetails(blockedLabel.details) &&
+                sameLabelDetails(parsed.details, blockedLabel.details)) {
+              blockedLabel.lastSeenAt = now;
+              return;
+            }
+            if (parsed.kind === "sscc" && parsed.sscc !== blockedLabel.sscc) {
+              blockedLabel = null;
+            }
+          }
           var key = String(raw).trim();
           if (lastSeen[key] && now - lastSeen[key] < 3000) return;
           lastSeen[key] = now;
@@ -954,13 +1119,6 @@
              komplecie pozwalamy ponowić zapis (np. po wpisaniu, kto
              skanuje). */
           if (sameAsPending && hasDetails(pendingDetails) && missingCodes().length) return;
-          /* Górny/środkowy kod palety zapisanej przed chwilą nie
-             zaczyna zbierania nowej etykiety. */
-          if (!pendingSscc && !hasDetails(pendingDetails) && lastCompleted &&
-              lastCompleted.direction === mode && now - lastCompleted.at < 15000 &&
-              (!d.contentCode || d.contentCode === lastCompleted.details.contentCode) &&
-              (!d.bestBefore || d.bestBefore === lastCompleted.details.bestBefore) &&
-              (!d.batch || d.batch === lastCompleted.details.batch)) return;
           pendingDetails = mergeDetails(pendingDetails, parsed.details);
           beep(true); flash(true);
           if (!tryCompletePallet()) {
@@ -977,31 +1135,31 @@
           $("who").focus();
           return;
         }
-        /* Ta sama etykieta nadal w kadrze po zapisie — bez błędu
-           i bez zbierania od nowa. */
-        if (!pendingSscc && !hasDetails(pendingDetails) && lastCompleted &&
-            lastCompleted.sscc === parsed.sscc &&
-            lastCompleted.direction === mode && now - lastCompleted.at < 15000) return;
         /* Numer już zebrany, czekamy na pozostałe kody — bez pikania
            w kółko; przy komplecie pozwalamy ponowić zapis. */
         if (parsed.sscc === pendingSscc && missingCodes().length) return;
-        var duplicate = entries.some(function (e) {
-          return e.sscc === parsed.sscc && e.direction === mode;
+        var duplicateEntry = null;
+        entries.forEach(function (e) {
+          if (e.sscc === parsed.sscc && e.direction === mode) duplicateEntry = e;
         });
-        if (duplicate) {
+        if (duplicateEntry) {
+          rememberBlockedLabel(parsed.sscc,
+            mergeDetails(duplicateEntry.details, pendingDetails));
           beep(false); flash(false);
           /* Dane tej etykiety nie mogą przejść na następną paletę. */
           pendingSscc = "";
           pendingDetails = emptyDetails();
           renderAll();
           setStatus("Ta paleta jest już na liście jako " +
-            (mode === "in" ? "przyjęcie" : "wydanie") + " — nie zapisano drugi raz.", "bad");
+            (mode === "in" ? "przyjęcie" : "wydanie") +
+            " — nie zapisano drugi raz. Skanuj następną paletę.", "bad");
           return;
         }
         /* Inny numer niż zbierany: poprzednia etykieta niedokończona,
            zaczynamy nową, żeby dane dwóch palet się nie pomieszały. */
         if (pendingSscc && parsed.sscc !== pendingSscc) {
           pendingDetails = emptyDetails();
+          pendingName = "";
         }
         pendingSscc = parsed.sscc;
         pendingDetails = mergeDetails(pendingDetails, parsed.details);
@@ -1023,6 +1181,52 @@
         if (ev.key === "Enter") $("manualBtn").click();
       });
 
+      /* ===== Niepełna paleta ===== */
+      function setPartial(on) {
+        partialArmed = on;
+        $("partialBtn").setAttribute("aria-pressed", String(on));
+        $("partialCount").disabled = false;
+        if (!on) $("partialCount").value = "";
+      }
+      $("partialBtn").addEventListener("click", function () {
+        /* Dowolna kolejność: można najpierw zeskanować paletę,
+           potem wpisać ilość i nacisnąć przycisk — poprawi się
+           ostatnia przyjęta paleta. */
+        var raw = $("partialCount").value.trim();
+        if (!partialArmed && currentEntry && currentEntry.direction === "in" &&
+            !pendingSscc && !hasDetails(pendingDetails)) {
+          if (!raw) {
+            setStatus("Wpisz, ile zgrzewek jest na tej niepełnej palecie, i naciśnij przycisk jeszcze raz.", "warn");
+            $("partialCount").focus();
+            return;
+          }
+          var real = Number(raw);
+          if (!Number.isInteger(real) || real < 1) {
+            beep(false); flash(false);
+            setStatus("Wpisz całą liczbę zgrzewek, co najmniej 1.", "warn");
+            $("partialCount").focus();
+            return;
+          }
+          var full = currentEntry.details.contentCount;
+          currentEntry.note = "Niepełna – końcówka produkcji (pełna " + full + ")";
+          currentEntry.details = mergeDetails(currentEntry.details, { contentCount: real });
+          $("partialCount").value = "";
+          beep(true); flash(true);
+          setStatus("Niepełna paleta " + currentEntry.sscc + ": " + real +
+            " zgrzewek (pełna " + full + "). Poprawiono w arkuszu.", "ok");
+          renderAll();
+          if (endpoint()) sendEntry(currentEntry);
+          return;
+        }
+        setPartial(!partialArmed);
+        if (partialArmed) {
+          setStatus("Niepełna paleta: wpisz, ile zgrzewek naprawdę jest na palecie, i zeskanuj 3 kody. Można też najpierw zeskanować paletę, potem wpisać ilość i nacisnąć przycisk.", "warn");
+          $("partialCount").focus();
+        } else {
+          setStatus("Niepełna paleta wyłączona. Skanuj normalnie.");
+        }
+      });
+
       /* ===== Tryb ===== */
       function setMode(next) {
         mode = next;
@@ -1030,12 +1234,15 @@
         $("modeOut").setAttribute("aria-pressed", String(mode === "out"));
         pendingDetails = emptyDetails();
         pendingSscc = "";
+        pendingName = "";
         currentEntry = null;
         lastCompleted = null;
+        blockedLabel = null;
+        setPartial(false);
         renderChecklist();
         setStatus(mode === "in"
           ? "Tryb PRZYJĘCIE. Skanuj kody z etykiety palety."
-          : "Tryb WYDANIE. Skanuj kody z etykiety palety.");
+          : "Tryb WYDANIE. Wystarczy dolny kod z numerem palety — resztę pobierze z arkusza.");
       }
       $("modeIn").addEventListener("click", function () { setMode("in"); });
       $("modeOut").addEventListener("click", function () { setMode("out"); });
